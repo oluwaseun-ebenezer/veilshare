@@ -10,9 +10,11 @@ venv/
 .env
 
 # Local SQLite databases (raw data, never committed; synthetic JSON in
-# data/*.json IS committed, see docs/dataset-schema.md)
-data/*.db
-data/*.db-journal
+# data/*.json IS committed, see docs/dataset-schema.md). Each org's db
+# lives in its own data/<org>/ subdirectory so it can be bind-mounted into
+# only that org's container (see docker-compose.yml).
+data/**/*.db
+data/**/*.db-journal
 
 # Keypairs: private and public keys alike are generated locally, never
 # committed. Only the directory structure (.gitkeep) is tracked.

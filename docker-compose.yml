@@ -1,5 +1,16 @@
 # 2 simulated orgs + 1 Pattern Hub, all built from the same image,
 # distinguished only by env vars.
+#
+# Volumes are scoped per service so this local simulation actually embodies
+# trust boundary 1 in docs/threat-model.md ("nothing here is trusted by any
+# other party"): org-a cannot see org-b's key or raw database on disk, and
+# the Hub cannot see either org's raw database. This is a local-development
+# simulation of three parties on one host, not the target deployment; see
+# docs/deployment-model.md.
+#
+# Requires ./keys/<org> to already exist per service (run
+# scripts/generate_keys.py first); narrower per-service mounts can't
+# auto-create a sibling directory the way one shared mount could.
 
 x-healthcheck: &healthcheck
   interval: 10s
@@ -19,8 +30,9 @@ services:
     ports:
       - "8001:8000"
     volumes:
-      - ./data:/app/data
-      - ./keys:/app/keys
+      - ./keys/org-a:/app/keys/org-a
+      - ./keys/hub/known_keys:/app/keys/hub/known_keys:ro
+      - ./data/org-a:/app/data
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
@@ -36,8 +48,9 @@ services:
     ports:
       - "8002:8000"
     volumes:
-      - ./data:/app/data
-      - ./keys:/app/keys
+      - ./keys/org-b:/app/keys/org-b
+      - ./keys/hub/known_keys:/app/keys/hub/known_keys:ro
+      - ./data/org-b:/app/data
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
@@ -52,8 +65,10 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./data:/app/data
-      - ./keys:/app/keys
+      # Own key + the known_keys registry it owns. No org-a/org-b raw
+      # database: the Hub must never see raw data, only generalized views
+      # (not yet implemented), so no data/ mount exists for it today.
+      - ./keys/hub:/app/keys/hub
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]

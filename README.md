@@ -46,8 +46,11 @@ scripts/
   generate_synthetic_data.py  Faker-based synthetic dataset generator
   seed_via_api.py              POSTs generated data into running node APIs
 tests/           pytest: ingestion endpoint + crypto round-trip
-data/            synthetic_*.json (committed) + *.db (gitignored, runtime only)
-keys/            generated keypairs (gitignored, never committed)
+data/            synthetic_*.json (committed); org-a/, org-b/ hold each
+                 node's own *.db (gitignored, runtime only), bind-mounted
+                 into only that node's container
+keys/            generated keypairs (gitignored, never committed), one
+                 subdirectory per org/hub, bind-mounted per service
 ```
 
 ## Setup
@@ -66,6 +69,13 @@ pip install -r requirements-dev.txt   # runtime deps + scripts + tests
 ## Quickstart
 
 ### Option A: Docker Compose (recommended)
+
+Each container runs as a fixed non-root uid/gid (1000:1000 by default, see
+[Dockerfile](Dockerfile)), writing into per-service bind mounts under
+`./keys/<org>` and `./data/<org>` (see [docker-compose.yml](docker-compose.yml)).
+If your host user's uid/gid isn't 1000, either `chown -R <uid>:<gid> keys/
+data/` after step 1/2 below, or rebuild with
+`docker compose build --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g)`.
 
 ```bash
 # 1. Generate per-org keypairs (writes to ./keys, gitignored)
