@@ -37,9 +37,10 @@ app/
   node/          FastAPI app: raw sighting ingestion (Org A / Org B)
   hub/           FastAPI app: health + registered-keys endpoint
 docs/
-  threat-model.md     assets, trust boundaries, threats and mitigations
-  policy-rules.md     sharing-policy logic (trust tier / purpose / data age)
-  dataset-schema.md   raw + generalized sighting schema, data dictionary
+  threat-model.md       assets, trust boundaries, threats and mitigations
+  deployment-model.md   demo topology vs. a real multi-party deployment
+  policy-rules.md       sharing-policy logic (trust tier / purpose / data age)
+  dataset-schema.md     raw + generalized sighting schema, data dictionary
 scripts/
   generate_keys.py            per-org Ed25519 keypair + hub "registration"
   generate_synthetic_data.py  Faker-based synthetic dataset generator

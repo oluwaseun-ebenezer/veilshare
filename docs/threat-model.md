@@ -36,6 +36,10 @@ nodes.
    generalized data, and serve the central audit/compliance log read-only.
    The Hub is explicitly *not* trusted with raw data; its schema cannot
    hold raw/high-sensitivity fields at all.
+4. **Reporter/sensor to node ingestion** (`POST /sightings`): whatever
+   submits a raw sighting to a node's own ingestion API. Not trusted today;
+   see T9. See also [deployment-model.md](deployment-model.md) for how this
+   boundary maps onto the demo vs. a real deployment.
 
 ## Threats and mitigations
 
@@ -48,7 +52,8 @@ nodes.
 | T5 | Over-sharing creep: policies loosened informally over time without review | Elevation of privilege (process) | Data minimization guarantee | Policies are code (`.rego`), version-controlled; every change visible in repo history | Process control, not a technical control; relies on actually reviewing diffs |
 | T6 | Centralized Pattern Hub becomes a single point of compromise, exposing all generalized data at once | Information disclosure | Confidentiality at scale | Hub only ever receives already-generalized data, so a Hub breach cannot expose raw sensitive data by design | A Hub breach can still expose the *pattern* (which is the Hub's purpose) and traffic metadata (which org talked to the Hub when) |
 | T7 | Denial of service against a node or the Hub disrupts pattern detection during an active incident | Denial of service | Availability | Out of scope for this proof of concept, noted as a limitation, not mitigated | Explicitly unmitigated; would need rate limiting / redundancy in a real deployment |
-| T8 | A node's private signing key is stolen (laptop/demo environment compromise) | Spoofing | Per-org Ed25519 / JWT keys | Keys generated once per org, stored outside the repo (`keys/`, gitignored); no key material committed to version control | No key rotation or revocation implemented; future work for a real deployment |
+| T8 | A node's private signing key is stolen (laptop/demo environment compromise) | Spoofing | Per-org Ed25519 / JWT keys | Keys generated once per org, stored outside the repo (`keys/`, gitignored); no key material committed to version control | No key rotation or revocation implemented; keys are also stored **unencrypted at rest** with no passphrase or KMS integration, future work for a real deployment |
+| T9 | Unauthenticated party injects false raw sightings via a node's ingestion API | Spoofing / Tampering | Raw sighting record | None. `POST /sightings` has no auth; anything that can reach a node's port (8001/8002 in the demo) can submit sightings as that org | **Unmitigated, out of scope for this proof of concept** (no real sensor integration exists to authenticate). Also means `scripts/seed_via_api.py` would need a real credential before it could safely target anything other than `localhost` |
 
 ## Honesty caveats
 
@@ -61,6 +66,11 @@ nodes.
 - This is a **proof-of-concept of the mechanism** (classification, policy,
   generalization, signing, audit), not a production-grade anonymity or
   availability guarantee.
+- Raw sighting data has **no retention or purge path** once ingested: the
+  data-age rule in [policy-rules.md](policy-rules.md) coarsens what a node
+  *shares* as data ages, but `app/common/db.py` has no delete path for a
+  node's own local raw store. Unbounded local retention is a known
+  limitation, not addressed in this proof of concept.
 
 ## Where mitigations are implemented
 
@@ -75,3 +85,5 @@ nodes.
   aggregation). Not yet implemented; the limitation itself has no
   technical fix and must be stated plainly wherever this system is
   described.
+- T9: not mitigated; no real sensor integration is in scope for this
+  proof of concept, so this stays a documented, unmitigated limitation.
