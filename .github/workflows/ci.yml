@@ -1,0 +1,57 @@
+name: CI
+
+# Every commit runs tests plus SAST, dependency, and container scanning.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: pytest -q
+
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Bandit
+        run: pip install bandit
+      - name: Bandit (Python SAST)
+        run: bandit -r app scripts -ll
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: pip-audit (dependency vulnerabilities)
+        run: pip-audit -r requirements.txt
+
+  container-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t veilshare:ci .
+      - name: Trivy (container image scan)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: veilshare:ci
+          severity: CRITICAL,HIGH
+          exit-code: "0" # report, don't fail the build during the hackathon window

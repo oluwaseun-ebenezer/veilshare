@@ -1,0 +1,77 @@
+# Veilshare: Threat Model
+
+System: Veilshare, a small network of simulated civilian-organization
+"nodes" (Org A, Org B) that ingest raw drone-sighting reports locally, and a
+shared "Pattern Hub" that only ever receives generalized, signed, policy-
+approved views of those reports. This is the baseline against which the
+policy, generalization, signing, and audit-log implementation is built and
+tested.
+
+Out of scope for this proof of concept: real drone sensor integration, real
+partner data/organizations, a production PKI, more than 2-3 simulated
+nodes.
+
+## Assets
+
+| Asset | Description | Sensitivity |
+|---|---|---|
+| Raw sighting record | Exact GPS, exact timestamp, drone descriptor, reporter id, free-text notes | High |
+| Generalized sighting view | Grid-cell GPS, time-bucketed timestamp, aggregate counts, no reporter identity | Low (by design) |
+| Org identity / reporter identity | Who observed/reported a sighting | High |
+| Per-org private signing key (Ed25519) | Used to sign outgoing generalized payloads | High |
+| Per-org JWT signing key | Used for node-Hub authentication | High |
+| Audit log (per node) | Hash-chained record of requests and policy decisions | Medium: integrity-critical, not confidentiality-critical |
+| Policy files (`.rego` / fallback YAML) | Sharing rules | Medium: integrity-critical (tampering changes what's shared) |
+| Pattern Hub generalized store | Aggregated cross-node view | Low per-record, but valuable in aggregate |
+
+## Trust boundaries
+
+1. **Within a node** (Org A, Org B): raw ingestion, classification, policy
+   evaluation, generalization, signing, and the local audit log all happen
+   inside this boundary. Nothing here is trusted by any other party.
+2. **Node to Hub channel**: authenticated with per-org asymmetric JWTs;
+   payload integrity independently verified via per-org Ed25519 signatures.
+   No shared secret crosses this boundary.
+3. **Hub**: trusted to verify signatures/sequence numbers, store only
+   generalized data, and serve the central audit/compliance log read-only.
+   The Hub is explicitly *not* trusted with raw data; its schema cannot
+   hold raw/high-sensitivity fields at all.
+
+## Threats and mitigations
+
+| # | Threat | STRIDE category | Affected asset | Mitigation in Veilshare | Residual risk |
+|---|---|---|---|---|---|
+| T1 | A receiving org re-identifies the reporting org or individual from a "generalized" report | Information disclosure | Reporter/org identity | Identity stripped before generalization; k-anonymity-style bucketing (grid cell + time bucket), not simple field hiding | **Documented, not solved:** geography alone can still leak org identity. A grid cell matching a known fixed-site org's coordinates (e.g. an airport) is attributable regardless of field redaction. |
+| T2 | A malicious or compromised node requests high-sensitivity data it isn't entitled to | Elevation of privilege | Raw sighting data | Policy decision evaluated per-request against trust tier, purpose, and data age; default-deny if no matching policy | Policy correctness depends on test coverage; a buggy policy could still over-grant, mitigated by policy unit tests, not eliminated |
+| T3 | Replay or tampering of shared observations to inject false patterns | Tampering / Spoofing | Pattern Hub integrity | Each node signs its generalized payload with a per-org Ed25519 key before sending; Hub verifies the signature and a per-org monotonic sequence number, rejecting unsigned, mis-signed, or out-of-sequence (replayed) payloads | A compromised node's *own* genuine key can still sign malicious-but-plausible data. Signing proves authenticity of origin, not truthfulness of content. Out of scope for this proof of concept. |
+| T4 | Audit log itself is altered to hide a policy violation | Repudiation / Tampering | Accountability | Append-only, hash-chained log; chain-head periodically anchored to the Hub so a compromised node can't silently regenerate its entire chain undetected | Anchoring interval creates a window; tampering between anchors is detectable only at the next anchor, not instantly |
+| T5 | Over-sharing creep: policies loosened informally over time without review | Elevation of privilege (process) | Data minimization guarantee | Policies are code (`.rego`), version-controlled; every change visible in repo history | Process control, not a technical control; relies on actually reviewing diffs |
+| T6 | Centralized Pattern Hub becomes a single point of compromise, exposing all generalized data at once | Information disclosure | Confidentiality at scale | Hub only ever receives already-generalized data, so a Hub breach cannot expose raw sensitive data by design | A Hub breach can still expose the *pattern* (which is the Hub's purpose) and traffic metadata (which org talked to the Hub when) |
+| T7 | Denial of service against a node or the Hub disrupts pattern detection during an active incident | Denial of service | Availability | Out of scope for this proof of concept, noted as a limitation, not mitigated | Explicitly unmitigated; would need rate limiting / redundancy in a real deployment |
+| T8 | A node's private signing key is stolen (laptop/demo environment compromise) | Spoofing | Per-org Ed25519 / JWT keys | Keys generated once per org, stored outside the repo (`keys/`, gitignored); no key material committed to version control | No key rotation or revocation implemented; future work for a real deployment |
+
+## Honesty caveats
+
+- With only 2-3 simulated orgs and synthetic data, Veilshare **cannot claim
+  a rigorous k-anonymity guarantee**: there isn't enough population size
+  for that to be statistically meaningful.
+- Geographic generalization alone **does not prevent re-identification**
+  when the generalizing org is a known, fixed-site entity (T1). This is a
+  limitation of the mechanism, stated explicitly rather than implied away.
+- This is a **proof-of-concept of the mechanism** (classification, policy,
+  generalization, signing, audit), not a production-grade anonymity or
+  availability guarantee.
+
+## Where mitigations are implemented
+
+- T2: policy design (trust tier, purpose, data age to generalization
+  level), see [policy-rules.md](policy-rules.md). Not yet implemented.
+- T3: per-org Ed25519 payload signing and sequence numbers on the Hub.
+  Signing/verification primitives exist ([../app/common/crypto.py](../app/common/crypto.py)); payload
+  signing and sequence checks are not yet wired in.
+- T4: hash-chained audit log and periodic chain-head anchoring to the Hub.
+  Not yet implemented.
+- T1: generalization logic (grid snap, time bucket, identity strip,
+  aggregation). Not yet implemented; the limitation itself has no
+  technical fix and must be stated plainly wherever this system is
+  described.

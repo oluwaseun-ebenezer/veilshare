@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Env
+.env
+
+# Local SQLite databases (raw data, never committed; synthetic JSON in
+# data/*.json IS committed, see docs/dataset-schema.md)
+data/*.db
+data/*.db-journal
+
+# Keypairs: private and public keys alike are generated locally, never
+# committed. Only the directory structure (.gitkeep) is tracked.
+keys/**
+!keys/.gitkeep
+!keys/**/

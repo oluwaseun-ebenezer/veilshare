@@ -1,0 +1,59 @@
+# 2 simulated orgs + 1 Pattern Hub, all built from the same image,
+# distinguished only by env vars.
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 5s
+
+services:
+  org-a:
+    build: .
+    container_name: veilshare-org-a
+    environment:
+      ORG_ID: org-a
+      SERVICE_ROLE: node
+      DB_PATH: /app/data/org-a.db
+      KEYS_DIR: /app/keys
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./data:/app/data
+      - ./keys:/app/keys
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+
+  org-b:
+    build: .
+    container_name: veilshare-org-b
+    environment:
+      ORG_ID: org-b
+      SERVICE_ROLE: node
+      DB_PATH: /app/data/org-b.db
+      KEYS_DIR: /app/keys
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./data:/app/data
+      - ./keys:/app/keys
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+
+  hub:
+    build: .
+    container_name: veilshare-hub
+    environment:
+      ORG_ID: hub
+      SERVICE_ROLE: hub
+      KEYS_DIR: /app/keys
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./keys:/app/keys
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
