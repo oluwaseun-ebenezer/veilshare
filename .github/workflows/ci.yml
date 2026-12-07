@@ -31,6 +31,16 @@ jobs:
       - name: Bandit (Python SAST)
         run: bandit -r app scripts -ll
 
+  opa-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: latest
+      - name: opa test (policy decision table)
+        run: opa test policies -v
+
   dependency-scan:
     runs-on: ubuntu-latest
     steps:

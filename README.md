@@ -10,32 +10,60 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
 - Two simulated org nodes (Org A, Org B) and a Pattern Hub, built from one
   Docker image, distinguished by env vars.
 - Raw sighting **ingestion** API per node (`POST /sightings`), with its own
-  isolated SQLite store. Nothing is classified, policy-evaluated,
-  generalized, signed, or shared between nodes yet.
+  isolated SQLite store, classifying each report's sensitivity at write
+  time ([app/common/classification.py](app/common/classification.py)).
 - Per-org Ed25519 keypair generation, with the public key "registered"
   with the Hub (`GET /registered-keys`).
-- A synthetic sighting dataset with a seeded cross-org pattern, for later
-  pattern-detection testing.
+- **Policy engine**: a per-node OPA sidecar evaluating
+  [policies/sharing.rego](policies/sharing.rego) against each node's own
+  trust-tier registry (`config/trust_tiers/<org_id>.json`, managed by
+  [scripts/manage_trust_tiers.py](scripts/manage_trust_tiers.py)), wired into
+  `POST /share`. Verified against the full decision table in
+  [docs/policy-rules.md](docs/policy-rules.md) by `opa test`
+  ([policies/sharing_test.rego](policies/sharing_test.rego)); the
+  Python/YAML fallback described in [docs/policy-rules.md](docs/policy-rules.md)
+  was not needed.
+- **Generalization/masking** ([app/common/generalization.py](app/common/generalization.py)):
+  grid-cell snap, time-bucket floor, identity stripping, count aggregation,
+  applied at the policy-granted level inside `POST /share`.
+- **Pattern Hub**: `POST /generalized-sightings` (own SQLite store, no
+  raw-capable columns) and `GET /patterns` (cross-org grid/time-bucket
+  correlation, flagging multi-org or recurring buckets).
+- **Hash-chained audit log** ([app/common/audit.py](app/common/audit.py)) per
+  node, covering every classification/policy/generalization/send event,
+  with the chain head anchored to the Hub on every `/share` call
+  (`POST`/`GET /audit/anchors/{org_id}`).
+- **Node↔Hub authentication**: short-lived, per-org EdDSA JWTs
+  ([app/common/jwt_auth.py](app/common/jwt_auth.py)), required on the Hub's
+  `/generalized-sightings` and `/audit/anchors` endpoints.
+- **Payload signing + replay protection**
+  ([app/common/signing.py](app/common/signing.py)): each generalized payload
+  is Ed25519-signed and carries a per-org monotonic `sequence_number`; the
+  Hub rejects unsigned, mis-signed, or non-increasing-sequence payloads.
+- A synthetic sighting dataset with a seeded cross-org pattern.
 - Threat model, policy-rule design, and the sighting schema ([docs/](docs/)).
 
 **Not yet implemented:**
-- Sensitivity classification of raw reports.
-- Policy engine (OPA or equivalent) enforcing [docs/policy-rules.md](docs/policy-rules.md).
-- Generalization/masking (grid-cell snap, time bucket, identity strip,
-  aggregation) and the Pattern Hub's cross-node correlation.
-- Hash-chained audit log with chain-head anchoring to the Hub.
-- Payload signing ([app/common/crypto.py](app/common/crypto.py) has the primitives) and
-  sequence-number replay protection.
-- Node↔Hub authentication.
-- Visualization.
+- Visualization (map + time filter) over the Pattern Hub's data.
+- Authentication on a node's own raw ingestion API (`POST /sightings`) -
+  see T9 in [docs/threat-model.md](docs/threat-model.md).
 
 ## Repo layout
 
 ```
 app/
-  common/        config, Pydantic models, SQLite storage, Ed25519 crypto
-  node/          FastAPI app: raw sighting ingestion (Org A / Org B)
-  hub/           FastAPI app: health + registered-keys endpoint
+  common/        config, Pydantic models, SQLite storage, classification,
+                 generalization, Ed25519 crypto + payload signing, JWT auth,
+                 hash-chained audit log
+  policy/        policy engine interface, OPA HTTP client, trust-tier registry
+  node/          FastAPI app: ingestion, POST /share, Hub client
+  hub/           FastAPI app: generalized-sightings store, patterns,
+                 audit anchors, node auth
+policies/
+  sharing.rego        sharing-policy decision table (docs/policy-rules.md)
+  sharing_test.rego   opa test cases, one per decision-table row
+config/
+  trust_tiers/<org_id>.json   per-node trust-tier registry (requester -> tier)
 docs/
   threat-model.md       assets, trust boundaries, threats and mitigations
   deployment-model.md   demo topology vs. a real multi-party deployment
@@ -45,10 +73,11 @@ scripts/
   generate_keys.py            per-org Ed25519 keypair + hub "registration"
   generate_synthetic_data.py  Faker-based synthetic dataset generator
   seed_via_api.py              POSTs generated data into running node APIs
-tests/           pytest: ingestion endpoint + crypto round-trip
-data/            synthetic_*.json (committed); org-a/, org-b/ hold each
-                 node's own *.db (gitignored, runtime only), bind-mounted
-                 into only that node's container
+  manage_trust_tiers.py        admin-only trust-tier registry editor
+tests/           pytest: one module per component (see `pytest -q` below)
+data/            synthetic_*.json (committed); org-a/, org-b/, hub/ each hold
+                 that service's own *.db (gitignored, runtime only),
+                 bind-mounted into only that service's container
 keys/            generated keypairs (gitignored, never committed), one
                  subdirectory per org/hub, bind-mounted per service
 ```
@@ -84,7 +113,7 @@ python3 scripts/generate_keys.py
 # 2. Generate the synthetic dataset (writes to ./data, committed)
 python3 scripts/generate_synthetic_data.py
 
-# 3. Build and start Org A, Org B, and the Hub
+# 3. Build and start Org A, Org B, their OPA sidecars, and the Hub
 docker compose up --build -d
 
 # 4. Check health
@@ -96,42 +125,63 @@ curl http://localhost:8000/registered-keys
 # 5. Seed the synthetic data through the real ingestion API
 python3 scripts/seed_via_api.py
 
-# 6. Inspect what landed
-curl http://localhost:8001/sightings?limit=5
+# 6. Ask Org A to share one sighting with Org B (policy -> generalize ->
+# sign -> push to Hub -> anchor chain head), and inspect the result
+SID=$(curl -s "http://localhost:8001/sightings?limit=1" | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['id'])")
+curl -X POST http://localhost:8001/share -H 'content-type: application/json' \
+  -d "{\"requester_org_id\": \"org-b\", \"purpose\": \"pattern-detection\", \"sighting_id\": \"$SID\"}"
+
+curl http://localhost:8000/generalized-sightings
+curl http://localhost:8000/patterns
+curl http://localhost:8000/audit/anchors/org-a
 
 docker compose down
 ```
 
 ### Option B: local processes (no Docker)
 
+Also run an OPA server per node (download from
+[openpolicyagent.org](https://www.openpolicyagent.org/docs/latest/#running-opa),
+or reuse the official image with `docker run`):
+
 ```bash
 python scripts/generate_keys.py
 python scripts/generate_synthetic_data.py
 
-# Terminal 1
-ORG_ID=org-a SERVICE_ROLE=node PORT=8001 uvicorn app.node.main:app --port 8001
+# Terminal 1: org-a's own OPA sidecar
+opa run --server --addr localhost:8181 policies
 # Terminal 2
-ORG_ID=org-b SERVICE_ROLE=node PORT=8002 uvicorn app.node.main:app --port 8002
+ORG_ID=org-a SERVICE_ROLE=node PORT=8001 OPA_URL=http://localhost:8181 uvicorn app.node.main:app --port 8001
 # Terminal 3
+ORG_ID=org-b SERVICE_ROLE=node PORT=8002 OPA_URL=http://localhost:8181 uvicorn app.node.main:app --port 8002
+# Terminal 4
 SERVICE_ROLE=hub PORT=8000 uvicorn app.hub.main:app --port 8000
 
-# Terminal 4
+# Terminal 5
 python scripts/seed_via_api.py
+```
+
+### Managing trust tiers
+
+Each node's own trust-tier registry (`config/trust_tiers/<org_id>.json`) is
+edited only by this script, never a public endpoint:
+
+```bash
+python scripts/manage_trust_tiers.py org-a --set-tier org-b verified-partner
+python scripts/manage_trust_tiers.py org-a --list
+python scripts/manage_trust_tiers.py org-a --revoke org-b
 ```
 
 ## Tests
 
 ```bash
 pytest -q
+
+# Policy decision-table correctness (requires the opa binary or Docker):
+docker run --rm -v "$(pwd)/policies:/policies:ro" openpolicyagent/opa:latest-static test /policies -v
 ```
 
 ## Next
 
-1. Classification engine (sensitivity tagging of raw reports).
-2. Policy engine implementing [docs/policy-rules.md](docs/policy-rules.md), wired into a new
-   sharing endpoint.
-3. Generalization/masking + the Pattern Hub's aggregation/query endpoint.
-4. Hash-chained audit log + chain-head anchoring to the Hub; node↔Hub
-   authentication.
-5. Per-org payload signing ([app/common/crypto.py](app/common/crypto.py)) + sequence-number
-   replay checks on the Hub.
+1. Minimal visualization (map + time filter) over the Pattern Hub's data.
+2. Submission write-up, architecture diagram, demo video.

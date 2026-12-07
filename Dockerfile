@@ -20,7 +20,7 @@ ARG APP_UID=1000
 ARG APP_GID=1000
 RUN groupadd --gid "${APP_GID}" app \
     && useradd --uid "${APP_UID}" --gid "${APP_GID}" --no-create-home --shell /usr/sbin/nologin app \
-    && mkdir -p /app/data /app/keys \
+    && mkdir -p /app/data /app/keys /app/config \
     && chown -R app:app /app
 USER app
 

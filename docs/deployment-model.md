@@ -6,17 +6,22 @@ so neither is mistaken for the other. Cross-linked from
 
 ## Demo topology (this repo, `docker-compose.yml`)
 
-Three containers (`org-a`, `org-b`, `hub`), one Docker image, one Docker
-Compose project, on one host, for **local development and demonstration
-only**. Per-service bind mounts keep each container's own key and database
-file scoped to that service (see trust boundary 1 in
-[threat-model.md](threat-model.md)), but all three still run on the same
+Five containers on one host, one Docker Compose project, for **local
+development and demonstration only**: `org-a`, `org-b`, and `hub` (one
+Docker image, distinguished by env vars), plus `org-a-opa` and `org-b-opa`
+(official OPA image, one per node). Per-service bind mounts keep each
+container's own key, trust-tier registry, and database file scoped to
+that service (see trust boundary 1 in [threat-model.md](threat-model.md)):
+`org-a-opa` is reachable only from `org-a`, never from `org-b` or the Hub,
+mirroring the "no shared OPA server between orgs" rule in
+[policy-rules.md](policy-rules.md). All five still run on the same
 machine, under the same operator, on the same Docker daemon.
 
 ## Target topology (a real deployment)
 
 A real deployment is **three independent deployments**: Org A, Org B, and
-the Hub, each:
+the Hub, each running its own OPA instance and trust-tier registry
+alongside it:
 
 - In its own environment (own host, own cloud account/project, or own
   on-prem network), operated by that party, not shared infrastructure.

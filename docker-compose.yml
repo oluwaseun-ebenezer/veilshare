@@ -19,6 +19,25 @@ x-healthcheck: &healthcheck
   start_period: 5s
 
 services:
+  org-a-opa:
+    image: openpolicyagent/opa:latest-static
+    container_name: veilshare-org-a-opa
+    # Per-node OPA sidecar: org-a's own policy decision point, not shared
+    # with org-b (a shared OPA server would violate trust boundary 1 in
+    # docs/threat-model.md and the target topology in
+    # docs/deployment-model.md). Not published to the host; only org-a's
+    # own container talks to it, over the compose-internal network.
+    command: ["run", "--server", "--addr", "0.0.0.0:8181", "/policies"]
+    volumes:
+      - ./policies:/policies:ro
+
+  org-b-opa:
+    image: openpolicyagent/opa:latest-static
+    container_name: veilshare-org-b-opa
+    command: ["run", "--server", "--addr", "0.0.0.0:8181", "/policies"]
+    volumes:
+      - ./policies:/policies:ro
+
   org-a:
     build: .
     container_name: veilshare-org-a
@@ -27,12 +46,20 @@ services:
       SERVICE_ROLE: node
       DB_PATH: /app/data/org-a.db
       KEYS_DIR: /app/keys
+      CONFIG_DIR: /app/config
+      OPA_URL: http://org-a-opa:8181
+      HUB_URL: http://hub:8000
+    depends_on:
+      - org-a-opa
     ports:
       - "8001:8000"
     volumes:
       - ./keys/org-a:/app/keys/org-a
       - ./keys/hub/known_keys:/app/keys/hub/known_keys:ro
       - ./data/org-a:/app/data
+      # This node's own trust-tier registry only; org-b's is never mounted
+      # here (see app/policy/trust_registry.py).
+      - ./config/trust_tiers/org-a.json:/app/config/trust_tiers/org-a.json:ro
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
@@ -45,12 +72,18 @@ services:
       SERVICE_ROLE: node
       DB_PATH: /app/data/org-b.db
       KEYS_DIR: /app/keys
+      CONFIG_DIR: /app/config
+      OPA_URL: http://org-b-opa:8181
+      HUB_URL: http://hub:8000
+    depends_on:
+      - org-b-opa
     ports:
       - "8002:8000"
     volumes:
       - ./keys/org-b:/app/keys/org-b
       - ./keys/hub/known_keys:/app/keys/hub/known_keys:ro
       - ./data/org-b:/app/data
+      - ./config/trust_tiers/org-b.json:/app/config/trust_tiers/org-b.json:ro
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
@@ -62,13 +95,16 @@ services:
       ORG_ID: hub
       SERVICE_ROLE: hub
       KEYS_DIR: /app/keys
+      DB_PATH: /app/data/hub.db
     ports:
       - "8000:8000"
     volumes:
-      # Own key + the known_keys registry it owns. No org-a/org-b raw
-      # database: the Hub must never see raw data, only generalized views
-      # (not yet implemented), so no data/ mount exists for it today.
+      # Own key + the known_keys registry it owns. Its own data mount
+      # holds only the generalized_sightings table (app/hub/db.py) - no
+      # org-a/org-b raw database is ever mounted here, since the Hub must
+      # never see raw data, only generalized views.
       - ./keys/hub:/app/keys/hub
+      - ./data/hub:/app/data
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]

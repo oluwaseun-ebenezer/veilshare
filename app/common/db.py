@@ -24,7 +24,18 @@ CREATE TABLE IF NOT EXISTS raw_sightings (
     drone_type      TEXT NOT NULL,
     reporter_id     TEXT NOT NULL,
     description     TEXT,
-    ingested_at     TEXT NOT NULL
+    ingested_at     TEXT NOT NULL,
+    sensitivity_level TEXT NOT NULL
+);
+"""
+
+# This node's own per-org monotonic counter for `sequence_number`
+# (docs/dataset-schema.md section 2), used by the Hub for replay
+# detection. Single-row table: one counter per node/org.
+_SEQUENCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sequence_counter (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    value INTEGER NOT NULL
 );
 """
 
@@ -33,7 +44,20 @@ def init_db(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
         conn.execute(_SCHEMA)
+        conn.execute(_SEQUENCE_SCHEMA)
         conn.commit()
+
+
+def next_sequence_number(db_path: Path) -> int:
+    """Atomically increment and return this node's own monotonic
+    sequence counter. Never reused, never decreases."""
+    init_db(db_path)
+    with connect(db_path) as conn:
+        conn.execute("INSERT OR IGNORE INTO sequence_counter (id, value) VALUES (1, 0)")
+        conn.execute("UPDATE sequence_counter SET value = value + 1 WHERE id = 1")
+        (value,) = conn.execute("SELECT value FROM sequence_counter WHERE id = 1").fetchone()
+        conn.commit()
+        return int(value)
 
 
 @contextmanager
@@ -52,8 +76,8 @@ def insert_sighting(db_path: Path, record: SightingRecord) -> None:
             """
             INSERT INTO raw_sightings
                 (id, org_id, raw_lat, raw_lon, raw_timestamp, drone_type,
-                 reporter_id, description, ingested_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 reporter_id, description, ingested_at, sensitivity_level)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record.id,
@@ -65,6 +89,7 @@ def insert_sighting(db_path: Path, record: SightingRecord) -> None:
                 record.reporter_id,
                 record.description,
                 record.ingested_at.isoformat(),
+                record.sensitivity_level,
             ),
         )
         conn.commit()

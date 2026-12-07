@@ -39,8 +39,49 @@ class SightingIn(BaseModel):
         return v.astimezone(timezone.utc)
 
 
+class GeneralizationLevel(str, Enum):
+    grid_15min = "grid_15min"
+    grid_1h = "grid_1h"
+    aggregate_count_only = "aggregate_count_only"
+
+
+class GeneralizedSighting(BaseModel):
+    """The generalized/shared record from docs/dataset-schema.md section 2.
+
+    `app.common.generalization.generalize_record` builds one of these from
+    a raw record, reading only the fields below - reporter_id,
+    description, exact GPS, exact timestamp, and the raw record's own id
+    are never in scope to leak here. `sequence_number` and `signature` are
+    filled in afterwards, by app.common.db.next_sequence_number and
+    app.common.signing.sign_payload respectively, once the node's policy
+    decision and generalization are final.
+    """
+
+    origin_org_id: str
+    grid_cell: str
+    time_bucket: datetime
+    drone_type: DroneType
+    count: int = Field(..., ge=1)
+    generalization_level: GeneralizationLevel
+    issued_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    sequence_number: int | None = Field(
+        default=None, ge=1, description="Per-org monotonic counter, for replay detection on the Hub"
+    )
+    signature: str | None = Field(
+        default=None, description="Base64 Ed25519 signature over every other field, by the origin org's key"
+    )
+
+
 class SightingRecord(SightingIn):
     """Full stored record, as persisted and returned by the node."""
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     ingested_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    sensitivity_level: str = Field(
+        ...,
+        description=(
+            "'high' or 'low', from app.common.classification.classify_sensitivity "
+            "at ingestion time. Not re-derived later by the policy or "
+            "generalization steps."
+        ),
+    )

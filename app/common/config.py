@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # touches the shared Hub's database.
     db_path: str = ""
 
+    # Hash-chained audit log, kept in its own SQLite file so it's never
+    # confused with (or dropped alongside) the raw sightings table.
+    audit_db_path: str = ""
+
     # Intentional (Bandit B104): each service runs inside its own Docker
     # container/process on an isolated demo network, not directly on a
     # host with other tenants. Binding all interfaces inside the
@@ -39,13 +43,36 @@ class Settings(BaseSettings):
     # registered org's public key. Kept out of version control.
     keys_dir: str = "keys"
 
+    # This node's own OPA sidecar (e.g. http://org-a-opa:8181 in
+    # docker-compose.yml). Never a shared OPA instance between orgs.
+    opa_url: str = "http://localhost:8181"
+
+    # Directory holding this node's own trust-tier registry
+    # (config/trust_tiers/<org_id>.json). Per-node, not shared.
+    config_dir: str = "config"
+
+    # Base URL of the shared Pattern Hub, for node -> Hub calls (generalized
+    # payload submission, audit-anchor posting).
+    hub_url: str = "http://localhost:8000"
+
     def resolved_db_path(self) -> Path:
         if self.db_path:
             return Path(self.db_path)
         return REPO_ROOT / "data" / f"{self.org_id}.db"
 
+    def resolved_audit_db_path(self) -> Path:
+        if self.audit_db_path:
+            return Path(self.audit_db_path)
+        return REPO_ROOT / "data" / f"{self.org_id}-audit.db"
+
     def resolved_keys_dir(self) -> Path:
         return REPO_ROOT / self.keys_dir
+
+    def resolved_config_dir(self) -> Path:
+        return REPO_ROOT / self.config_dir
+
+    def resolved_private_key_path(self) -> Path:
+        return self.resolved_keys_dir() / self.org_id / "private.pem"
 
 
 def get_settings() -> Settings:

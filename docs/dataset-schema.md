@@ -1,8 +1,8 @@
 # Veilshare: Synthetic Dataset Schema & Data Dictionary
 
 Defines the raw sighting schema used by ingestion ([../app/node](../app/node)) and the
-generalized schema it maps to once a policy engine and generalization step
-exist (not yet implemented).
+generalized schema a node's `POST /share` maps it to, once the policy
+engine ([../policies](../policies)) grants a generalization level.
 
 ## 1. Raw sighting record (never leaves the originating node)
 
@@ -26,7 +26,7 @@ timestamp + reporter identity → "high"). None of these raw fields is ever
 transmitted to the Hub or to another node, see the generalized schema
 below.
 
-## 2. Generalized / shared record (what the Hub will receive, not yet implemented)
+## 2. Generalized / shared record (what the Hub receives)
 
 | Field | Type | Description | Derived from |
 |---|---|---|---|

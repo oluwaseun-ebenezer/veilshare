@@ -75,15 +75,25 @@ nodes.
 ## Where mitigations are implemented
 
 - T2: policy design (trust tier, purpose, data age to generalization
-  level), see [policy-rules.md](policy-rules.md). Not yet implemented.
+  level), see [policy-rules.md](policy-rules.md). Implemented: per-node OPA
+  sidecar evaluating [../policies/sharing.rego](../policies/sharing.rego)
+  (verified against the full decision table by `opa test`, see
+  [../policies/sharing_test.rego](../policies/sharing_test.rego)), wired into
+  each node's `POST /share`.
 - T3: per-org Ed25519 payload signing and sequence numbers on the Hub.
-  Signing/verification primitives exist ([../app/common/crypto.py](../app/common/crypto.py)); payload
-  signing and sequence checks are not yet wired in.
+  Implemented in [../app/common/signing.py](../app/common/signing.py) and
+  [../app/common/db.py](../app/common/db.py) (`next_sequence_number`); the
+  Hub's `POST /generalized-sightings` rejects unsigned, mis-signed, or
+  non-increasing-sequence payloads before storing anything.
 - T4: hash-chained audit log and periodic chain-head anchoring to the Hub.
-  Not yet implemented.
+  Implemented in [../app/common/audit.py](../app/common/audit.py)
+  (classification/policy/generalization/send events) and
+  [../app/hub/audit_store.py](../app/hub/audit_store.py) (per-org anchor
+  history), anchored on every `/share` call.
 - T1: generalization logic (grid snap, time bucket, identity strip,
-  aggregation). Not yet implemented; the limitation itself has no
-  technical fix and must be stated plainly wherever this system is
-  described.
+  aggregation). Implemented in
+  [../app/common/generalization.py](../app/common/generalization.py); the
+  geographic-inference limitation itself has no technical fix and must be
+  stated plainly wherever this system is described.
 - T9: not mitigated; no real sensor integration is in scope for this
   proof of concept, so this stays a documented, unmitigated limitation.
