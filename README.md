@@ -74,12 +74,16 @@ scripts/
   generate_synthetic_data.py  Faker-based synthetic dataset generator
   seed_via_api.py              POSTs generated data into running node APIs
   manage_trust_tiers.py        admin-only trust-tier registry editor
+  manage_ca.py                  admin-only minimal CA (issue/renew/revoke/
+                                list short-lived org cert records)
 tests/           pytest: one module per component (see `pytest -q` below)
 data/            synthetic_*.json (committed); org-a/, org-b/, hub/ each hold
                  that service's own *.db (gitignored, runtime only),
                  bind-mounted into only that service's container
 keys/            generated keypairs (gitignored, never committed), one
-                 subdirectory per org/hub, bind-mounted per service
+                 subdirectory per org/hub, bind-mounted per service, plus
+                 ca/ (the CA root keypair and per-org cert records, see
+                 "Managing the CA" below)
 ```
 
 ## Setup
@@ -170,6 +174,25 @@ edited only by this script, never a public endpoint:
 python scripts/manage_trust_tiers.py org-a --set-tier org-b verified-partner
 python scripts/manage_trust_tiers.py org-a --list
 python scripts/manage_trust_tiers.py org-a --revoke org-b
+```
+
+### Managing the CA
+
+A minimal internal CA ([app/policy/cert_registry.py](app/policy/cert_registry.py))
+issues, renews, and revokes a short-lived (14-day default), signed cert
+record per org, attesting that org's registered public key is currently
+trusted. Admin-run only, same pattern as `manage_trust_tiers.py` above:
+
+```bash
+# One-time: generate the CA root keypair. Prompts for a passphrase
+# (or reads VEILSHARE_CA_PASSPHRASE) - this is the one key in the repo
+# encrypted at rest for real; see scripts/manage_ca.py for why.
+python scripts/manage_ca.py --init
+
+python scripts/manage_ca.py --issue org-a
+python scripts/manage_ca.py --renew org-a
+python scripts/manage_ca.py --revoke org-a
+python scripts/manage_ca.py --list
 ```
 
 ## Tests

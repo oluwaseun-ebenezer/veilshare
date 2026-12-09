@@ -25,6 +25,9 @@ POLICY_DECISION = "policy_decision"
 GENERALIZATION = "generalization"
 SEND = "send"
 REGISTRY_CHANGE = "registry_change"
+CA_CERT_ISSUED = "ca_cert_issued"
+CA_CERT_RENEWED = "ca_cert_renewed"
+CA_CERT_REVOKED = "ca_cert_revoked"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS audit_log (

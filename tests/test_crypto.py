@@ -46,3 +46,28 @@ def test_generate_keypair_refuses_overwrite(tmp_path):
 
     with pytest.raises(FileExistsError):
         generate_keypair(org_dir)
+
+
+def test_passphrase_encrypted_key_loads_with_correct_passphrase(tmp_path):
+    """The CA root key is the one key generated with a passphrase
+    (scripts/manage_ca.py); every other key stays unencrypted."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    priv_path, _ = generate_keypair(tmp_path / "ca", passphrase=b"correct horse battery staple")
+
+    key = load_private_key(priv_path, password=b"correct horse battery staple")
+    assert isinstance(key, Ed25519PrivateKey)
+
+
+def test_passphrase_encrypted_key_rejects_wrong_passphrase(tmp_path):
+    priv_path, _ = generate_keypair(tmp_path / "ca", passphrase=b"correct horse battery staple")
+
+    with pytest.raises(ValueError):
+        load_private_key(priv_path, password=b"wrong passphrase")
+
+
+def test_passphrase_encrypted_key_rejects_loading_without_passphrase(tmp_path):
+    priv_path, _ = generate_keypair(tmp_path / "ca", passphrase=b"correct horse battery staple")
+
+    with pytest.raises(ValueError):
+        load_private_key(priv_path)
