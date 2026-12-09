@@ -30,9 +30,13 @@ alongside it:
 - Communicating only over the network, authenticated per trust boundary 2
   in [threat-model.md](threat-model.md) (per-org asymmetric JWTs, per-org
   Ed25519 payload signatures). No shared secret crosses an org boundary.
-- Managing its own key material independently (see T8's residual risk:
-  unencrypted keys at rest is acceptable for a local demo, not for a real
-  deployment, which needs a passphrase or KMS-backed key store).
+- Managing its own key material independently. The minimal internal CA
+  ([threat-model.md](threat-model.md) T8 (root key)) already demonstrates
+  passphrase-encrypted key handling for the one key a human operates on
+  demand; org/service keys stay unencrypted by design
+  ([threat-model.md](threat-model.md) T8 (org key)), since a real
+  deployment would need a KMS-backed key store for those, not a
+  passphrase nobody is present to type.
 - Running production node-Hub traffic over TLS (or mTLS). This is
   independent of the existing JWT/Ed25519 application-layer mechanisms
   ([threat-model.md](threat-model.md) trust boundary 2): those protect

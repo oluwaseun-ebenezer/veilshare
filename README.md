@@ -40,6 +40,14 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
   ([app/common/signing.py](app/common/signing.py)): each generalized payload
   is Ed25519-signed and carries a per-org monotonic `sequence_number`; the
   Hub rejects unsigned, mis-signed, or non-increasing-sequence payloads.
+- **Minimal internal CA** ([app/policy/cert_registry.py](app/policy/cert_registry.py),
+  [scripts/manage_ca.py](scripts/manage_ca.py)): a passphrase-encrypted
+  root keypair issues, renews, and revokes a short-lived, signed cert
+  record per org. Wired into the Hub's node auth
+  ([app/hub/auth.py](app/hub/auth.py)): a registered, validly-signed key
+  is no longer enough on its own, the signing org also needs a
+  currently valid cert, so a revoked org stops being trusted immediately,
+  without rotating or deleting its key.
 - A synthetic sighting dataset with a seeded cross-org pattern.
 - Threat model, policy-rule design, and the sighting schema ([docs/](docs/)).
 

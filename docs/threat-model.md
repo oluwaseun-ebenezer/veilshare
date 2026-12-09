@@ -20,6 +20,7 @@ nodes.
 | Org identity / reporter identity | Who observed/reported a sighting | High |
 | Per-org private signing key (Ed25519) | Used to sign outgoing generalized payloads | High |
 | Per-org JWT signing key | Used for node-Hub authentication | High |
+| CA root private key (Ed25519) | Signs/issues the cert records that back the per-org key trust decision | High |
 | Audit log (per node) | Hash-chained record of requests and policy decisions | Medium: integrity-critical, not confidentiality-critical |
 | Policy files (`.rego` / fallback YAML) | Sharing rules | Medium: integrity-critical (tampering changes what's shared) |
 | Pattern Hub generalized store | Aggregated cross-node view | Low per-record, but valuable in aggregate |
@@ -52,8 +53,25 @@ nodes.
 | T5 | Over-sharing creep: policies loosened informally over time without review | Elevation of privilege (process) | Data minimization guarantee | Policies are code (`.rego`), version-controlled; every change visible in repo history | Process control, not a technical control; relies on actually reviewing diffs |
 | T6 | Centralized Pattern Hub becomes a single point of compromise, exposing all generalized data at once | Information disclosure | Confidentiality at scale | Hub only ever receives already-generalized data, so a Hub breach cannot expose raw sensitive data by design | A Hub breach can still expose the *pattern* (which is the Hub's purpose) and traffic metadata (which org talked to the Hub when) |
 | T7 | Denial of service against a node or the Hub disrupts pattern detection during an active incident | Denial of service | Availability | Out of scope for this proof of concept, noted as a limitation, not mitigated | Explicitly unmitigated; would need rate limiting / redundancy in a real deployment |
-| T8 | A node's private signing key is stolen (laptop/demo environment compromise) | Spoofing | Per-org Ed25519 / JWT keys | Keys generated once per org, stored outside the repo (`keys/`, gitignored); no key material committed to version control | No key rotation or revocation implemented; keys are also stored **unencrypted at rest** with no passphrase or KMS integration, future work for a real deployment |
+| T8 (root key) | The minimal internal CA's root signing key is stolen (laptop/demo environment compromise) | Spoofing | CA root Ed25519 key (`keys/ca/`) | Generated once, stored outside the repo (gitignored); genuinely passphrase-encrypted at rest (`cryptography`'s `BestAvailableEncryption`), decrypted only inside `scripts/manage_ca.py`, a human-run admin tool, never a long-running service - see "The root-key vs. org-key asymmetry" below | No HSM/KMS integration; passphrase strength and handling are the operator's responsibility, future work for a real deployment |
+| T8 (org key) | A node's own private signing key is stolen (laptop/demo environment compromise) | Spoofing | Per-org Ed25519 / JWT keys | Keys generated once per org, stored outside the repo (`keys/`, gitignored); no key material committed to version control. A stolen key can now be revoked via the CA (`scripts/manage_ca.py --revoke`), cutting the org's trust immediately without needing to rotate the key itself | Still stored **unencrypted at rest**, deliberately, not an oversight: these keys are loaded automatically by long-running containers at startup, with nobody present to supply a passphrase safely - see "The root-key vs. org-key asymmetry" below. Revocation closes the "still trusted after compromise" gap; it does not make the key itself harder to steal |
 | T9 | Unauthenticated party injects false raw sightings via a node's ingestion API | Spoofing / Tampering | Raw sighting record | None. `POST /sightings` has no auth; anything that can reach a node's port (8001/8002 in the demo) can submit sightings as that org | **Unmitigated, out of scope for this proof of concept** (no real sensor integration exists to authenticate). Also means `scripts/seed_via_api.py` would need a real credential before it could safely target anything other than `localhost` |
+
+## The root-key vs. org-key asymmetry
+
+T8 is split above into a root-key row (genuinely mitigated) and an
+org-key row (still an honest, unmitigated limitation) deliberately, not
+inconsistently:
+
+- The CA root key is operated by a human (`scripts/manage_ca.py`, run on
+  demand) - someone is present to type a passphrase.
+- Org/service keys are loaded automatically by long-running containers at
+  startup (`org-a`, `org-b`, the Hub) - nothing is present to supply a
+  passphrase safely. "Fixing" this without real secrets infrastructure
+  (Vault, a cloud KMS, an orchestrator's native secrets support) would
+  just move the plaintext secret from a key file to a plaintext
+  environment variable in `docker-compose.yml`, not a security
+  improvement.
 
 ## Honesty caveats
 
@@ -97,3 +115,13 @@ nodes.
   stated plainly wherever this system is described.
 - T9: not mitigated; no real sensor integration is in scope for this
   proof of concept, so this stays a documented, unmitigated limitation.
+- T8 (root key): passphrase-encrypted at rest for real, decrypted only
+  inside the human-run [../scripts/manage_ca.py](../scripts/manage_ca.py).
+  Implemented in [../app/common/crypto.py](../app/common/crypto.py)
+  (`generate_keypair`/`load_private_key` passphrase support) and
+  [../app/policy/cert_registry.py](../app/policy/cert_registry.py)
+  (cert issuance/renewal/revocation/verification). T8 (org key)'s
+  revocation gap is also closed by the same CA, wired into the Hub's
+  node auth ([../app/hub/auth.py](../app/hub/auth.py)): a revoked org's
+  key stops being trusted even though the key material itself is
+  unchanged.
