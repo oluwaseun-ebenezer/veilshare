@@ -114,22 +114,30 @@ data/` after step 1/2 below, or rebuild with
 # 1. Generate per-org keypairs (writes to ./keys, gitignored)
 python3 scripts/generate_keys.py
 
-# 2. Generate the synthetic dataset (writes to ./data, committed)
+# 2. Generate the CA root keypair, then issue each org a cert record -
+# the Hub's /generalized-sightings and /audit/anchors endpoints reject
+# a node with no valid cert, even if its key is registered (step 4).
+# Prompts for a passphrase, or set VEILSHARE_CA_PASSPHRASE.
+python3 scripts/manage_ca.py --init
+python3 scripts/manage_ca.py --issue org-a
+python3 scripts/manage_ca.py --issue org-b
+
+# 3. Generate the synthetic dataset (writes to ./data, committed)
 python3 scripts/generate_synthetic_data.py
 
-# 3. Build and start Org A, Org B, their OPA sidecars, and the Hub
+# 4. Build and start Org A, Org B, their OPA sidecars, and the Hub
 docker compose up --build -d
 
-# 4. Check health
+# 5. Check health
 curl http://localhost:8001/health   # org-a
 curl http://localhost:8002/health   # org-b
 curl http://localhost:8000/health   # hub
 curl http://localhost:8000/registered-keys
 
-# 5. Seed the synthetic data through the real ingestion API
+# 6. Seed the synthetic data through the real ingestion API
 python3 scripts/seed_via_api.py
 
-# 6. Ask Org A to share one sighting with Org B (policy -> generalize ->
+# 7. Ask Org A to share one sighting with Org B (policy -> generalize ->
 # sign -> push to Hub -> anchor chain head), and inspect the result
 SID=$(curl -s "http://localhost:8001/sightings?limit=1" | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['id'])")
 curl -X POST http://localhost:8001/share -H 'content-type: application/json' \
@@ -150,6 +158,9 @@ or reuse the official image with `docker run`):
 
 ```bash
 python scripts/generate_keys.py
+python scripts/manage_ca.py --init
+python scripts/manage_ca.py --issue org-a
+python scripts/manage_ca.py --issue org-b
 python scripts/generate_synthetic_data.py
 
 # Terminal 1: org-a's own OPA sidecar

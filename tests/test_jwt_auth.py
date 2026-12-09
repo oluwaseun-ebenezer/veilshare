@@ -9,6 +9,7 @@ from app.common.jwt_auth import (
     issue_token_from_file,
     verify_token_against_known_keys,
 )
+from app.policy import cert_registry as ca
 
 
 @pytest.fixture
@@ -64,3 +65,51 @@ def test_token_with_no_sub_claim_is_rejected(two_org_keys):
     token = pyjwt.encode({"not_sub": "org-a"}, private_key, algorithm="EdDSA")
     with pytest.raises(TokenInvalidError):
         verify_token_against_known_keys(token, two_org_keys["known_keys"])
+
+
+@pytest.fixture
+def two_org_keys_with_ca(two_org_keys, tmp_path):
+    """Extends `two_org_keys` with a CA root keypair under the same
+    keys_dir layout (keys_dir/<org>/, keys_dir/ca/), so cert issuance
+    looks for org-a's/org-b's public key in the expected place."""
+    keys_dir = tmp_path
+    generate_keypair(keys_dir / "ca", passphrase=b"test-passphrase")
+    root_private_key = ca.load_ca_root_private_key(keys_dir, b"test-passphrase")
+    return {**two_org_keys, "keys_dir": keys_dir, "root_private_key": root_private_key}
+
+
+def test_ca_keys_dir_none_skips_the_cert_check(two_org_keys_with_ca):
+    """No cert has been issued for org-a at all; without ca_keys_dir the
+    existing (pre-CA) behavior is preserved."""
+    token = issue_token_from_file(two_org_keys_with_ca["org-a"], "org-a")
+    claims = verify_token_against_known_keys(token, two_org_keys_with_ca["known_keys"])
+    assert claims["sub"] == "org-a"
+
+
+def test_ca_keys_dir_requires_a_valid_cert(two_org_keys_with_ca):
+    token = issue_token_from_file(two_org_keys_with_ca["org-a"], "org-a")
+    with pytest.raises(TokenInvalidError, match="CA trust check failed"):
+        verify_token_against_known_keys(
+            token, two_org_keys_with_ca["known_keys"], ca_keys_dir=two_org_keys_with_ca["keys_dir"]
+        )
+
+
+def test_ca_keys_dir_accepts_a_valid_cert(two_org_keys_with_ca):
+    ca.issue_cert(two_org_keys_with_ca["keys_dir"], "org-a", two_org_keys_with_ca["root_private_key"])
+    token = issue_token_from_file(two_org_keys_with_ca["org-a"], "org-a")
+
+    claims = verify_token_against_known_keys(
+        token, two_org_keys_with_ca["known_keys"], ca_keys_dir=two_org_keys_with_ca["keys_dir"]
+    )
+    assert claims["sub"] == "org-a"
+
+
+def test_ca_keys_dir_rejects_a_revoked_cert(two_org_keys_with_ca):
+    ca.issue_cert(two_org_keys_with_ca["keys_dir"], "org-a", two_org_keys_with_ca["root_private_key"])
+    ca.revoke_cert(two_org_keys_with_ca["keys_dir"], "org-a", two_org_keys_with_ca["root_private_key"])
+    token = issue_token_from_file(two_org_keys_with_ca["org-a"], "org-a")
+
+    with pytest.raises(TokenInvalidError, match="CA trust check failed"):
+        verify_token_against_known_keys(
+            token, two_org_keys_with_ca["known_keys"], ca_keys_dir=two_org_keys_with_ca["keys_dir"]
+        )

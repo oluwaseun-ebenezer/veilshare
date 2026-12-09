@@ -6,6 +6,13 @@ own private key, and the Hub verifies against that org's own registered
 public key (`keys/hub/known_keys/<org_id>.pub.pem`) - trust boundary 2 in
 docs/threat-model.md. No node can forge another node's identity without
 that node's private key.
+
+Being registered is not the same as being currently trusted: when
+`ca_keys_dir` is given, `verify_token_against_known_keys` also checks
+the minimal internal CA (app/policy/cert_registry.py) for a valid,
+non-expired, non-revoked cert record for that org's exact public key, so
+a revoked org's key stops working here even though the key itself still
+verifies signatures fine.
 """
 from __future__ import annotations
 
@@ -16,6 +23,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from app.common.crypto import load_private_key, load_public_key
+from app.policy.cert_registry import CertInvalidError, fingerprint_public_key, verify_cert
 
 ALGORITHM = "EdDSA"
 DEFAULT_TTL_SECONDS = 60
@@ -50,7 +58,9 @@ def verify_token(token: str, public_key: Ed25519PublicKey, expected_org_id: str 
     return claims
 
 
-def verify_token_against_known_keys(token: str, known_keys_dir: Path) -> dict:
+def verify_token_against_known_keys(
+    token: str, known_keys_dir: Path, *, ca_keys_dir: Path | None = None
+) -> dict:
     """Verify `token` without knowing in advance which org signed it: read
     the claimed `sub` from the token (not yet trusted), then verify the
     signature for real against *that* org's own registered public key.
@@ -59,6 +69,11 @@ def verify_token_against_known_keys(token: str, known_keys_dir: Path) -> dict:
     `sub=org-b` while the token is actually signed by org-a's key fails
     verification against org-b's public key, same as any mismatched
     signature would.
+
+    `ca_keys_dir`, when given, additionally requires a currently valid CA
+    cert record for the claimed org's exact public key (see module
+    docstring); omit it to skip that check (e.g. existing tests that
+    don't set up a CA).
     """
     try:
         unverified = jwt.decode(token, options={"verify_signature": False})
@@ -74,4 +89,13 @@ def verify_token_against_known_keys(token: str, known_keys_dir: Path) -> dict:
         raise TokenInvalidError(f"no registered public key for org {claimed_org_id!r}")
 
     public_key = load_public_key(key_path)
-    return verify_token(token, public_key, expected_org_id=claimed_org_id)
+    claims = verify_token(token, public_key, expected_org_id=claimed_org_id)
+
+    if ca_keys_dir is not None:
+        fingerprint = fingerprint_public_key(key_path)
+        try:
+            verify_cert(ca_keys_dir, claimed_org_id, fingerprint)
+        except CertInvalidError as exc:
+            raise TokenInvalidError(f"CA trust check failed: {exc}") from exc
+
+    return claims

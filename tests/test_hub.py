@@ -9,6 +9,7 @@ from app.common.crypto import generate_keypair
 from app.common.jwt_auth import issue_token_from_file
 from app.common.models import GeneralizedSighting
 from app.common.signing import sign_payload
+from app.policy import cert_registry as ca
 
 BASE_PAYLOAD = {
     "origin_org_id": "org-a",
@@ -22,22 +23,28 @@ BASE_PAYLOAD = {
 
 @pytest.fixture
 def hub_keys(tmp_path):
-    """Registers org-a and org-b public keys with this test Hub, and
-    returns (keys_dir, token_for, sign_for): token_for mints a valid JWT
-    (the node<->Hub auth layer); sign_for builds a fully signed,
-    sequenced GeneralizedSighting dict ready to POST (the payload-integrity
-    layer) - the same two things app/node/hub_client.py and
-    app/node/sharing.py produce for a real node.
+    """Registers org-a and org-b public keys with this test Hub, issues
+    each a valid CA cert record (app/hub/auth.py now requires one, see
+    app/policy/cert_registry.py), and returns (keys_dir, token_for,
+    sign_for): token_for mints a valid JWT (the node<->Hub auth layer);
+    sign_for builds a fully signed, sequenced GeneralizedSighting dict
+    ready to POST (the payload-integrity layer) - the same two things
+    app/node/hub_client.py and app/node/sharing.py produce for a real
+    node.
     """
     keys_dir = tmp_path / "keys"
     known_keys_dir = keys_dir / "hub" / "known_keys"
     known_keys_dir.mkdir(parents=True)
+
+    _root_priv_path, _root_pub_path = generate_keypair(keys_dir / "ca", passphrase=b"test-passphrase")
+    root_private_key = ca.load_ca_root_private_key(keys_dir, b"test-passphrase")
 
     priv_paths = {}
     for org in ("org-a", "org-b"):
         priv_path, pub_path = generate_keypair(keys_dir / org)
         priv_paths[org] = priv_path
         shutil.copy(pub_path, known_keys_dir / f"{org}.pub.pem")
+        ca.issue_cert(keys_dir, org, root_private_key)
 
     def token_for(org_id: str) -> dict:
         return {"Authorization": f"Bearer {issue_token_from_file(priv_paths[org_id], org_id)}"}
