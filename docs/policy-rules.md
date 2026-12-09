@@ -1,8 +1,10 @@
 # Veilshare: Policy Rules
 
-Defines the sharing-policy *logic* in plain language and tables, as the
-basis for a policy engine (OPA Rego or an equivalent rule engine) that
-evaluates it. Not yet implemented.
+Defines the sharing-policy *logic* in plain language and tables.
+Implemented as an OPA policy engine evaluating
+[`../policies/sharing.rego`](../policies/sharing.rego) against this
+decision table, verified by `opa test`
+([`../policies/sharing_test.rego`](../policies/sharing_test.rego)).
 
 This directly operationalizes **T2** (a node requests data it isn't
 entitled to) and **T5** (policy creep) from [threat-model.md](threat-model.md).
@@ -59,6 +61,15 @@ endpoint, with this request context:
 | `untrusted` | any | any | **Deny** | n/a |
 | any | unrecognized purpose | any | **Deny** | n/a |
 | no matching rule | n/a | n/a | **Deny** (default-deny) | n/a |
+
+## Relationship to TLP
+
+The trust-tier/purpose vocabulary above is bespoke, not standardized, but
+it mirrors the **Traffic Light Protocol (TLP)**'s RED/AMBER/GREEN/CLEAR
+model for marking how far a piece of shared information may be
+redistributed. No relabeling onto TLP's own tiers is planned; this is a
+reference point for readers already familiar with TLP from other
+information-sharing contexts.
 
 ## Implementation notes
 

@@ -33,8 +33,40 @@ alongside it:
 - Managing its own key material independently (see T8's residual risk:
   unencrypted keys at rest is acceptable for a local demo, not for a real
   deployment, which needs a passphrase or KMS-backed key store).
+- Running production node-Hub traffic over TLS (or mTLS). This is
+  independent of the existing JWT/Ed25519 application-layer mechanisms
+  ([threat-model.md](threat-model.md) trust boundary 2): those protect
+  authenticity and integrity of a message, not confidentiality of the
+  transport it travels over. The demo's plaintext HTTP, inside an
+  isolated Docker network, says nothing about what a real deployment over
+  the internet needs.
 
 Scaling beyond 2-3 nodes, key/identity management at that scale, and the
 governance process for admitting a new org (who sets its trust tier, how
 revocation works) are the open questions for getting from the demo
-topology to this one.
+topology to this one. The Pattern Hub's role here, a neutral party that
+only ever receives sanitized, generalized data and redistributes pattern
+insight back to contributors, is structurally the same model a sector
+**ISAC/ISAO** (Information Sharing and Analysis Center/Organization) runs
+for critical infrastructure (e.g. Aviation-ISAC, E-ISAC): a real-world
+precedent for how the governance process above could actually be run.
+
+## Legal and operational prerequisites for a real deployment
+
+Beyond topology and governance, three things this proof of concept names
+as required but does not build:
+
+- **A Data Protection Impact Assessment (DPIA).** Sighting reports carry
+  reporter identity and precise location, personal data under GDPR. A
+  DPIA (GDPR Art. 35) covering this kind of systematic cross-org
+  monitoring is a pre-deployment prerequisite, not an optional add-on.
+- **Backup and disaster recovery.** The hash-chained audit log
+  ([threat-model.md](threat-model.md) T4) covers security accountability,
+  not operational durability; a real deployment needs its own
+  backup/restore process for the Hub's data, independent of that
+  mechanism.
+- **An incident-response process.** A defined process for what happens
+  once a key-compromise or policy-bug incident is actually detected (who
+  is notified, how affected orgs are informed, how the issue is
+  contained) is a prerequisite a real deployment needs and this proof of
+  concept does not build.
