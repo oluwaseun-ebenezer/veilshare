@@ -50,9 +50,14 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
   without rotating or deleting its key.
 - A synthetic sighting dataset with a seeded cross-org pattern.
 - Threat model, policy-rule design, and the sighting schema ([docs/](docs/)).
+- **Visualization** ([scripts/visualize.py](scripts/visualize.py)): a
+  Streamlit map + time-bucket filter over the Hub's
+  `GET /generalized-sightings` and `GET /patterns` - the same data any
+  registered node or reviewer can already see, never a node's raw
+  database. Flagged patterns (multi-org bucket, or a grid cell recurring
+  over time) are highlighted on the map and listed separately.
 
 **Not yet implemented:**
-- Visualization (map + time filter) over the Pattern Hub's data.
 - Authentication on a node's own raw ingestion API (`POST /sightings`) -
   see T9 in [docs/threat-model.md](docs/threat-model.md).
 
@@ -84,6 +89,9 @@ scripts/
   manage_trust_tiers.py        admin-only trust-tier registry editor
   manage_ca.py                  admin-only minimal CA (issue/renew/revoke/
                                 list short-lived org cert records)
+  visualize.py                  Streamlit map + time-bucket view over the
+                                Hub's generalized data (see "Visualization"
+                                below)
 tests/           pytest: one module per component (see `pytest -q` below)
 data/            synthetic_*.json (committed); org-a/, org-b/, hub/ each hold
                  that service's own *.db (gitignored, runtime only),
@@ -106,6 +114,9 @@ pip install -r requirements-dev.txt   # runtime deps + scripts + tests
 ```
 
 [requirements.txt](requirements.txt) alone (no dev tools) is what the Docker image installs.
+[requirements-viz.txt](requirements-viz.txt) adds Streamlit/Folium on top of
+`requirements-dev.txt`, needed only for `scripts/visualize.py`, not for
+running the services or test suite.
 
 ## Quickstart
 
@@ -214,6 +225,20 @@ python scripts/manage_ca.py --revoke org-a
 python scripts/manage_ca.py --list
 ```
 
+### Visualization
+
+A Streamlit map + time-bucket filter over whatever the Hub has received so
+far (run after seeding and sharing some sightings, Option A or B above):
+
+```bash
+pip install -r requirements-viz.txt
+HUB_URL=http://localhost:8000 streamlit run scripts/visualize.py
+```
+
+Shows one marker per generalized record (grid cell, colored by origin
+org), highlights flagged patterns in red, and lists them alongside a
+sortable table of every generalized record currently on the Hub.
+
 ## Tests
 
 ```bash
@@ -225,5 +250,4 @@ docker run --rm -v "$(pwd)/policies:/policies:ro" openpolicyagent/opa:latest-sta
 
 ## Next
 
-1. Minimal visualization (map + time filter) over the Pattern Hub's data.
-2. Submission write-up, architecture diagram, demo video.
+1. Submission write-up, architecture diagram, demo video.

@@ -1,0 +1,8 @@
+# Demo-only: scripts/visualize.py. Not needed by the node/hub services
+# (requirements.txt), by tests, or by any other script (requirements-dev.txt),
+# so kept separate rather than bundled into either.
+-r requirements-dev.txt
+
+streamlit>=1.38,<2.0
+folium>=0.17,<1.0
+streamlit-folium>=0.23,<1.0
