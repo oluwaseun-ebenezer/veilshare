@@ -43,8 +43,18 @@ ORG_HOMES = {
 
 PATTERN_DRONE_TYPE = "quadcopter"
 
+# Noise spread deliberately wider than the ~1km grid-cell precision
+# (app/common/generalization.py's GRID_PRECISION_DEGREES = 0.01), so
+# background activity lands across several distinct grid cells around
+# each org's site instead of collapsing into the exact same cell as the
+# seeded pattern (PATTERN_SPREAD_DEG below) - that collapse is what let
+# incidental noise coincidentally mimic a "recurring cross-org site pair"
+# at the Hub's cross_org_recurring signal (app/hub/patterns.py).
+NOISE_SPREAD_DEG = 0.025
+PATTERN_SPREAD_DEG = 0.003
 
-def jitter_coord(lat: float, lon: float, spread_deg: float = 0.01) -> tuple[float, float]:
+
+def jitter_coord(lat: float, lon: float, spread_deg: float) -> tuple[float, float]:
     return (
         round(lat + random.uniform(-spread_deg, spread_deg), 6),  # nosec B311
         round(lon + random.uniform(-spread_deg, spread_deg), 6),  # nosec B311
@@ -58,7 +68,7 @@ def random_timestamp(start: datetime, days: int) -> datetime:
 
 def make_noise_record(fake: Faker, org_id: str, start: datetime, days: int) -> dict:
     home = ORG_HOMES[org_id]
-    lat, lon = jitter_coord(home["lat"], home["lon"])
+    lat, lon = jitter_coord(home["lat"], home["lon"], spread_deg=NOISE_SPREAD_DEG)
     ts = random_timestamp(start, days)
     return {
         "org_id": org_id,
@@ -87,8 +97,8 @@ def make_pattern_pair(
     t_b = t_a + timedelta(minutes=random.randint(20, 40))  # nosec B311
 
     home_a, home_b = ORG_HOMES["org-a"], ORG_HOMES["org-b"]
-    lat_a, lon_a = jitter_coord(home_a["lat"], home_a["lon"], spread_deg=0.003)
-    lat_b, lon_b = jitter_coord(home_b["lat"], home_b["lon"], spread_deg=0.003)
+    lat_a, lon_a = jitter_coord(home_a["lat"], home_a["lon"], spread_deg=PATTERN_SPREAD_DEG)
+    lat_b, lon_b = jitter_coord(home_b["lat"], home_b["lon"], spread_deg=PATTERN_SPREAD_DEG)
 
     tag = f"seeded-pattern-{pattern_index}"
     record_a = {
@@ -159,6 +169,8 @@ def main() -> None:
         "noise_per_org": args.noise_per_org,
         "pattern_count": args.pattern_count,
         "pattern_drone_type": PATTERN_DRONE_TYPE,
+        "noise_spread_deg": NOISE_SPREAD_DEG,
+        "pattern_spread_deg": PATTERN_SPREAD_DEG,
         "org_homes": ORG_HOMES,
         "note": (
             "Records tagged with the same pattern_tag form one seeded "

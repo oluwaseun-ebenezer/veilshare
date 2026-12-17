@@ -263,6 +263,30 @@ def test_patterns_flags_recurring_grid_cell(hub_client, auth_headers, signed_pay
     assert all("recurring_time_bucket" in p["flag_reasons"] for p in patterns)
 
 
+def test_patterns_flags_cross_org_temporal_correlation(hub_client, auth_headers, signed_payload):
+    """The seeded demo scenario (docs/dataset-schema.md section 3): same
+    drone type, different orgs, different grid cells (fixed sites are
+    never in the same ~1km cell), close enough in time to be the same
+    object moving between sites."""
+    hub_client.post(
+        "/generalized-sightings", json=signed_payload("org-a"), headers=auth_headers("org-a")
+    )
+    hub_client.post(
+        "/generalized-sightings",
+        json=signed_payload(
+            "org-b",
+            overrides={"grid_cell": "59.86,17.64", "time_bucket": "2026-12-08T15:00:00Z"},
+        ),
+        headers=auth_headers("org-b"),
+    )
+
+    resp = hub_client.get("/patterns")
+    patterns = resp.json()["patterns"]
+    assert len(patterns) == 2
+    assert all("cross_org_temporal" in p["flag_reasons"] for p in patterns)
+    assert all(p["correlated_with"] for p in patterns)
+
+
 def test_patterns_unflagged_single_sighting(hub_client, auth_headers, signed_payload):
     hub_client.post(
         "/generalized-sightings", json=signed_payload("org-a"), headers=auth_headers("org-a")

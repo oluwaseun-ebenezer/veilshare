@@ -1,10 +1,12 @@
 {
-  "generated_at": "2026-12-06T03:24:31.278680+00:00",
+  "generated_at": "2026-12-17T01:44:01.277716+00:00",
   "seed": 20261206,
   "window_days": 21,
   "noise_per_org": 150,
   "pattern_count": 10,
   "pattern_drone_type": "quadcopter",
+  "noise_spread_deg": 0.025,
+  "pattern_spread_deg": 0.003,
   "org_homes": {
     "org-a": {
       "lat": 59.6519,

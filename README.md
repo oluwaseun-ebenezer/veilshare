@@ -27,8 +27,17 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
   grid-cell snap, time-bucket floor, identity stripping, count aggregation,
   applied at the policy-granted level inside `POST /share`.
 - **Pattern Hub**: `POST /generalized-sightings` (own SQLite store, no
-  raw-capable columns) and `GET /patterns` (cross-org grid/time-bucket
-  correlation, flagging multi-org or recurring buckets).
+  raw-capable columns) and `GET /patterns`
+  ([app/hub/patterns.py](app/hub/patterns.py)), four explainable
+  correlation signals: 2+ orgs in the same grid cell/time bucket
+  (`multi_org`); a grid cell recurring over time (`recurring_time_bucket`);
+  the same drone type reported by 2+ orgs in *different* cells close
+  enough in time to be the same object moving between sites
+  (`cross_org_temporal`) - the actual "same drone, multiple sites"
+  scenario, since two fixed-site orgs are rarely ever in the same ~1km
+  cell; and that site pair recurring 2+ times (`cross_org_recurring`),
+  the signal worth trusting, since a single `cross_org_temporal` match
+  can be coincidental at this proof-of-concept's data scale.
 - **Hash-chained audit log** ([app/common/audit.py](app/common/audit.py)) per
   node, covering every classification/policy/generalization/send event,
   with the chain head anchored to the Hub on every `/share` call
@@ -54,8 +63,9 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
   Streamlit map + time-bucket filter over the Hub's
   `GET /generalized-sightings` and `GET /patterns` - the same data any
   registered node or reviewer can already see, never a node's raw
-  database. Flagged patterns (multi-org bucket, or a grid cell recurring
-  over time) are highlighted on the map and listed separately.
+  database. `cross_org_recurring` patterns (the trustworthy signal) render
+  dark red with their correlated site listed; other flagged patterns
+  render orange as a weaker signal, not conflated with the former.
 
 **Not yet implemented:**
 - Authentication on a node's own raw ingestion API (`POST /sightings`) -

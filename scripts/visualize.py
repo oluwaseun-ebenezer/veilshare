@@ -58,7 +58,10 @@ def main() -> None:
     )
 
     hub_url = st.sidebar.text_input("Pattern Hub URL", DEFAULT_HUB_URL)
-    flagged_only = st.sidebar.checkbox("Flagged patterns only (multi-org or recurring)", value=False)
+    flagged_only = st.sidebar.checkbox("Flagged patterns only", value=False)
+    high_confidence_only = st.sidebar.checkbox(
+        "High-confidence cross-org patterns only (cross_org_recurring)", value=False
+    )
 
     try:
         sightings, patterns = fetch(hub_url)
@@ -77,6 +80,8 @@ def main() -> None:
 
     if flagged_only:
         patterns = [p for p in patterns if p["flagged"]]
+    if high_confidence_only:
+        patterns = [p for p in patterns if "cross_org_recurring" in p["flag_reasons"]]
     if selected_bucket != "(all)":
         sightings = [row for row in sightings if row["time_bucket"] == selected_bucket]
         patterns = [p for p in patterns if p["time_bucket"] == selected_bucket]
@@ -85,26 +90,42 @@ def main() -> None:
     lons = [parse_grid_cell(row["grid_cell"])[1] for row in sightings]
     center = [sum(lats) / len(lats), sum(lons) / len(lons)]
 
+    # Two tiers, not one: cross_org_recurring (app/hub/patterns.py) is the
+    # same site pair co-occurring repeatedly - the signal actually worth
+    # trusting as a real pattern. multi_org / recurring_time_bucket /
+    # a lone cross_org_temporal match are weaker, more easily coincidental
+    # signals at this synthetic demo's scale (see patterns.py's docstring)
+    # - shown, but not conflated with the stronger one.
+    high_confidence_cells = {
+        (p["grid_cell"], p["time_bucket"])
+        for p in patterns
+        if "cross_org_recurring" in p["flag_reasons"]
+    }
     flagged_cells = {(p["grid_cell"], p["time_bucket"]) for p in patterns if p["flagged"]}
 
     fmap = folium.Map(location=center, zoom_start=10)
     for row in sightings:
         lat, lon = parse_grid_cell(row["grid_cell"])
-        is_flagged = (row["grid_cell"], row["time_bucket"]) in flagged_cells
+        key = (row["grid_cell"], row["time_bucket"])
+        if key in high_confidence_cells:
+            color, fill_opacity, label = "darkred", 0.85, "<br><b>high-confidence cross-org pattern</b>"
+        elif key in flagged_cells:
+            color, fill_opacity, label = "orange", 0.55, "<br><i>flagged (weaker signal)</i>"
+        else:
+            color, fill_opacity, label = org_color(row["origin_org_id"]), 0.35, ""
         folium.CircleMarker(
             location=[lat, lon],
             radius=6 + 2 * row["count"],
-            color="red" if is_flagged else org_color(row["origin_org_id"]),
+            color=color,
             fill=True,
-            fill_opacity=0.6 if is_flagged else 0.4,
+            fill_opacity=fill_opacity,
             popup=folium.Popup(
                 f"<b>{row['origin_org_id']}</b><br>"
                 f"grid cell: {row['grid_cell']}<br>"
                 f"time bucket: {row['time_bucket']}<br>"
                 f"drone type: {row['drone_type']}<br>"
                 f"count: {row['count']}<br>"
-                f"level: {row['generalization_level']}"
-                + ("<br><b>flagged pattern</b>" if is_flagged else ""),
+                f"level: {row['generalization_level']}" + label,
                 max_width=250,
             ),
         ).add_to(fmap)
@@ -112,16 +133,33 @@ def main() -> None:
     col_map, col_side = st.columns([3, 2])
     with col_map:
         st.subheader("Generalized sightings")
-        st.caption("Red = flagged pattern (multi-org bucket, or a grid cell recurring over time).")
+        st.caption(
+            "Dark red = high-confidence cross-org pattern (cross_org_recurring). "
+            "Orange = flagged but weaker (multi_org / recurring_time_bucket / a "
+            "single cross_org_temporal match). Org color = unflagged."
+        )
         st_folium(fmap, width=None, height=520)
 
     with col_side:
-        st.subheader(f"Flagged patterns ({len([p for p in patterns if p['flagged']])})")
-        for p in sorted(patterns, key=lambda p: not p["flagged"]):
-            if not p["flagged"]:
-                continue
+        high_conf = [p for p in patterns if "cross_org_recurring" in p["flag_reasons"]]
+        other_flagged = [p for p in patterns if p["flagged"] and p not in high_conf]
+
+        st.subheader(f"High-confidence cross-org patterns ({len(high_conf)})")
+        for p in sorted(high_conf, key=lambda p: (p["grid_cell"], p["time_bucket"])):
+            partners = ", ".join(
+                f"{c['grid_cell']} ({', '.join(c['orgs'])}) @ {c['time_bucket']}"
+                for c in p["correlated_with"]
+            )
             st.markdown(
                 f"**{p['grid_cell']}** @ `{p['time_bucket']}` - "
+                f"orgs: {', '.join(p['distinct_orgs'])}, drone type(s): {', '.join(p['drone_types'])}\n"
+                f"  correlated with: {partners}"
+            )
+
+        st.subheader(f"Other flagged patterns ({len(other_flagged)})")
+        for p in sorted(other_flagged, key=lambda p: (p["grid_cell"], p["time_bucket"])):
+            st.markdown(
+                f"{p['grid_cell']} @ `{p['time_bucket']}` - "
                 f"orgs: {', '.join(p['distinct_orgs'])}, "
                 f"reasons: {', '.join(p['flag_reasons'])}, "
                 f"total count: {p['total_count']}"
