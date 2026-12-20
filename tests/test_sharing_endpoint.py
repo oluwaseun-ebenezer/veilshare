@@ -127,7 +127,7 @@ def test_share_returns_granted_level_on_allow(node_module, node_client):
     body = resp.json()
     assert body["decision"]["allow"] is True
     assert body["decision"]["generalization_level"] == "grid_15min"
-    assert body["sighting_id"] == sighting_id
+    assert body["sighting_ids"] == [sighting_id]
 
     node_module.app.dependency_overrides.clear()
 
@@ -206,7 +206,8 @@ def test_share_generalizes_record_and_strips_identity(node_module, node_client):
         headers=headers_for(node_module, "org-b"),
     )
     body = resp.json()
-    generalized = body["generalized_sighting"]
+    assert len(body["generalized_sightings"]) == 1
+    generalized = body["generalized_sightings"][0]
     assert generalized["origin_org_id"] == "org-a"
     assert generalized["generalization_level"] == "grid_15min"
     assert generalized["count"] == 1
@@ -217,6 +218,125 @@ def test_share_generalizes_record_and_strips_identity(node_module, node_client):
     assert generalized["signature"] is not None
 
     node_module.app.dependency_overrides.clear()
+
+
+def test_share_batch_aggregates_matching_bucket_into_one_count(node_module, node_client):
+    """Two raw sightings close enough in time to share a grid-cell/time-
+    bucket collapse into one generalized record with count=2, proving the
+    aggregation fix end-to-end (not just at the generalize_record/
+    aggregate_records unit level, see tests/test_generalization.py)."""
+    allow_decision = PolicyDecision(allow=True, generalization_level="grid_15min", rule="pattern-detection")
+    from app.node.sharing import get_policy_engine
+
+    node_module.app.dependency_overrides[get_policy_engine] = lambda: FakeEngine(allow_decision)
+
+    sighting_id_1 = _ingest_one(node_client)
+    payload_2 = dict(VALID_PAYLOAD, raw_timestamp="2026-12-08T14:35:00Z")
+    sighting_id_2 = node_client.post("/sightings", json=payload_2).json()["id"]
+
+    resp = node_client.post(
+        "/share",
+        json={
+            "requester_org_id": "org-b",
+            "purpose": "pattern-detection",
+            "sighting_ids": [sighting_id_1, sighting_id_2],
+        },
+        headers=headers_for(node_module, "org-b"),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sighting_ids"] == [sighting_id_1, sighting_id_2]
+    assert len(body["generalized_sightings"]) == 1
+    assert body["generalized_sightings"][0]["count"] == 2
+
+    node_module.app.dependency_overrides.clear()
+
+
+def test_share_batch_keeps_distinct_buckets_separate(node_module, node_client):
+    """Two raw sightings far enough apart in time stay as two separate
+    generalized records, each with count=1 - aggregation only collapses
+    records that actually land in the same bucket."""
+    allow_decision = PolicyDecision(allow=True, generalization_level="grid_15min", rule="pattern-detection")
+    from app.node.sharing import get_policy_engine
+
+    node_module.app.dependency_overrides[get_policy_engine] = lambda: FakeEngine(allow_decision)
+
+    sighting_id_1 = _ingest_one(node_client)
+    payload_2 = dict(VALID_PAYLOAD, raw_timestamp="2026-12-08T20:00:00Z")
+    sighting_id_2 = node_client.post("/sightings", json=payload_2).json()["id"]
+
+    resp = node_client.post(
+        "/share",
+        json={
+            "requester_org_id": "org-b",
+            "purpose": "pattern-detection",
+            "sighting_ids": [sighting_id_1, sighting_id_2],
+        },
+        headers=headers_for(node_module, "org-b"),
+    )
+    body = resp.json()
+    assert len(body["generalized_sightings"]) == 2
+    assert all(g["count"] == 1 for g in body["generalized_sightings"])
+
+    node_module.app.dependency_overrides.clear()
+
+
+def test_share_batch_policy_uses_oldest_record_age(node_module, node_client):
+    """The policy decision for a batch is driven by the oldest requested
+    record's age, not the newest: batching a fresh record alongside an
+    old one must never grant a finer generalization level than the old
+    record's own age would permit on its own."""
+    old_payload = dict(
+        VALID_PAYLOAD,
+        raw_timestamp=(datetime.now(timezone.utc) - timedelta(days=10)).isoformat(),
+    )
+    old_id = node_client.post("/sightings", json=old_payload).json()["id"]
+    new_id = _ingest_one(node_client)
+
+    fake = FakeEngine(
+        PolicyDecision(allow=True, generalization_level="aggregate_count_only", rule="pattern-detection")
+    )
+    from app.node.sharing import get_policy_engine
+
+    node_module.app.dependency_overrides[get_policy_engine] = lambda: fake
+
+    node_client.post(
+        "/share",
+        json={
+            "requester_org_id": "org-b",
+            "purpose": "pattern-detection",
+            "sighting_ids": [old_id, new_id],
+        },
+        headers=headers_for(node_module, "org-b"),
+    )
+
+    assert fake.last_context.data_age_hours > 24 * 7
+
+    node_module.app.dependency_overrides.clear()
+
+
+def test_share_rejects_both_sighting_id_and_sighting_ids(node_module, node_client):
+    sighting_id = _ingest_one(node_client)
+    resp = node_client.post(
+        "/share",
+        json={
+            "requester_org_id": "org-b",
+            "purpose": "pattern-detection",
+            "sighting_id": sighting_id,
+            "sighting_ids": [sighting_id],
+        },
+        headers=headers_for(node_module, "org-b"),
+    )
+    assert resp.status_code == 422
+
+
+def test_share_rejects_neither_sighting_id_nor_sighting_ids(node_module, node_client):
+    resp = node_client.post(
+        "/share",
+        json={"requester_org_id": "org-b", "purpose": "pattern-detection"},
+        headers=headers_for(node_module, "org-b"),
+    )
+    assert resp.status_code == 422
 
 
 def test_share_sequence_number_is_monotonic_per_node(node_module, node_client):
@@ -239,8 +359,8 @@ def test_share_sequence_number_is_monotonic_per_node(node_module, node_client):
         headers=headers_for(node_module, "org-b"),
     )
 
-    assert resp1.json()["generalized_sighting"]["sequence_number"] == 1
-    assert resp2.json()["generalized_sighting"]["sequence_number"] == 2
+    assert resp1.json()["generalized_sightings"][0]["sequence_number"] == 1
+    assert resp2.json()["generalized_sightings"][0]["sequence_number"] == 2
 
     node_module.app.dependency_overrides.clear()
 

@@ -1,5 +1,6 @@
 """POST /share: a requester org asks this node for a generalized view of
-one of its own raw sightings.
+one or more of its own raw sightings (`sighting_id` for a single one, or
+`sighting_ids` for a batch).
 
 Requires the caller to authenticate as the org it claims to be in
 `requester_org_id` (trust boundary 5 in docs/threat-model.md, T10): a
@@ -9,26 +10,28 @@ claimed `requester_org_id` is a 403, mirroring the Hub's own
 origin-org-impersonation check.
 
 Wires together: this node's own trust-tier registry (who the requester
-is, per docs/policy-rules.md), the matching raw record's age, the policy
-engine decision, generalization of the matching record at the
-policy-granted level, a per-org monotonic sequence number, Ed25519
-signing of the resulting payload, forwarding it to the Hub (authenticated
-with a per-org JWT), and anchoring this node's current audit chain head to
-the Hub. Every classification/policy/generalization/send event is written
-to this node's own hash-chained audit log regardless of allow/deny.
-Returns 403 on deny.
+is, per docs/policy-rules.md), the oldest requested record's age, the
+policy engine decision, generalization of every requested record at the
+policy-granted level (aggregated into count-bearing buckets, not shared
+as separate rows - see app.common.generalization.aggregate_records), a
+per-org monotonic sequence number per resulting bucket, Ed25519 signing,
+forwarding each signed bucket to the Hub (authenticated with a per-org
+JWT), and anchoring this node's current audit chain head to the Hub.
+Every classification/policy/generalization/send event is written to this
+node's own hash-chained audit log regardless of allow/deny. Returns 403
+on deny.
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.common import audit
 from app.common.config import get_settings
 from app.common.db import get_sighting, next_sequence_number
-from app.common.generalization import generalize_record
+from app.common.generalization import aggregate_records
 from app.common.models import GeneralizedSighting
 from app.common.signing import sign_payload
 from app.node.auth import require_requester_auth
@@ -53,16 +56,26 @@ def get_policy_engine() -> PolicyEngine:
 class ShareRequest(BaseModel):
     requester_org_id: str = Field(..., min_length=1)
     purpose: str = Field(..., min_length=1)
-    sighting_id: str = Field(..., min_length=1)
+    sighting_id: str | None = Field(default=None, min_length=1)
+    sighting_ids: list[str] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _exactly_one_id_field(self) -> "ShareRequest":
+        if (self.sighting_id is None) == (self.sighting_ids is None):
+            raise ValueError("give exactly one of sighting_id or sighting_ids, not both or neither")
+        return self
+
+    def all_sighting_ids(self) -> list[str]:
+        return [self.sighting_id] if self.sighting_id is not None else list(self.sighting_ids)  # type: ignore[arg-type]
 
 
 class ShareDecisionOut(BaseModel):
-    sighting_id: str
+    sighting_ids: list[str]
     requester_org_id: str
     purpose: str
     data_age_hours: float
     decision: PolicyDecision
-    generalized_sighting: GeneralizedSighting | None = None
+    generalized_sightings: list[GeneralizedSighting] = Field(default_factory=list)
     hub_push_ok: bool | None = None
 
 
@@ -91,11 +104,21 @@ def share(
     db_path = settings.resolved_db_path()
     audit_db_path = settings.resolved_audit_db_path()
 
-    record = get_sighting(db_path, body.sighting_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="sighting not found")
+    sighting_ids = body.all_sighting_ids()
+    records = []
+    for sighting_id in sighting_ids:
+        record = get_sighting(db_path, sighting_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"sighting not found: {sighting_id}")
+        records.append(record)
 
-    data_age_hours = compute_data_age_hours(record["raw_timestamp"])
+    # One policy decision covers the whole batch. Data age uses the
+    # *oldest* requested record, not an average or the newest: the
+    # data-age rule (docs/policy-rules.md) is a coarsening ceiling, so no
+    # record in the batch should end up generalized finer than its own
+    # individual age would permit just because it was bundled with newer
+    # ones.
+    data_age_hours = max(compute_data_age_hours(r["raw_timestamp"]) for r in records)
 
     trust_path = registry_path(settings.resolved_config_dir(), settings.org_id)
     trust_tier = lookup_trust_tier(trust_path, body.requester_org_id)
@@ -115,7 +138,7 @@ def share(
         audit_db_path,
         audit.POLICY_DECISION,
         {
-            "sighting_id": body.sighting_id,
+            "sighting_ids": sighting_ids,
             "requester_org_id": body.requester_org_id,
             "requester_trust_tier": trust_tier,
             "purpose": body.purpose,
@@ -127,30 +150,41 @@ def share(
     if not decision.allow:
         raise HTTPException(status_code=403, detail=decision.model_dump())
 
-    generalized = generalize_record(record, decision.generalization_level)
-    generalized = generalized.model_copy(
-        update={"sequence_number": next_sequence_number(db_path)}
-    )
+    # aggregate_records folds every requested raw record into count-bearing
+    # generalized buckets at the policy-granted level before anything is
+    # signed - this is what makes aggregate_count_only (and any other
+    # level, when multiple records land in the same bucket) genuinely
+    # share only counts, never one row per raw event
+    # (app.common.generalization.aggregate_records).
+    generalized_list = aggregate_records(records, decision.generalization_level)
     private_key_path = settings.resolved_private_key_path()
-    signed = sign_payload(generalized, private_key_path)
+
+    signed_list = []
+    for generalized in generalized_list:
+        generalized = generalized.model_copy(
+            update={"sequence_number": next_sequence_number(db_path)}
+        )
+        signed_list.append(sign_payload(generalized, private_key_path))
 
     audit.append_entry(
         audit_db_path,
         audit.GENERALIZATION,
         {
-            "sighting_id": body.sighting_id,
-            "generalized_sighting": signed.model_dump(mode="json"),
+            "sighting_ids": sighting_ids,
+            "generalized_sightings": [s.model_dump(mode="json") for s in signed_list],
         },
     )
 
-    hub_push_ok = push_generalized_sighting(
-        settings.hub_url, signed, settings.org_id, private_key_path
-    )
+    push_results = [
+        push_generalized_sighting(settings.hub_url, signed, settings.org_id, private_key_path)
+        for signed in signed_list
+    ]
+    hub_push_ok = bool(push_results) and all(push_results)
     audit.append_entry(
         audit_db_path,
         audit.SEND,
         {
-            "sighting_id": body.sighting_id,
+            "sighting_ids": sighting_ids,
             "requester_org_id": body.requester_org_id,
             "hub_push_ok": hub_push_ok,
         },
@@ -162,11 +196,11 @@ def share(
     anchor_chain_head(settings.hub_url, settings.org_id, chain_head, private_key_path)
 
     return ShareDecisionOut(
-        sighting_id=body.sighting_id,
+        sighting_ids=sighting_ids,
         requester_org_id=body.requester_org_id,
         purpose=body.purpose,
         data_age_hours=data_age_hours,
         decision=decision,
-        generalized_sighting=signed,
+        generalized_sightings=signed_list,
         hub_push_ok=hub_push_ok,
     )
