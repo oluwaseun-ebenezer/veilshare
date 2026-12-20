@@ -45,7 +45,25 @@ below.
 raw record's own id is never exposed, preventing linkage back to the raw
 store even if grid cell + bucket happen to narrow things down).
 
-## 3. Synthetic data generation
+## 3. Retention
+
+The Hub purges a generalized record once it has held it longer than
+`generalized_retention_days` (default 30, [../app/common/config.py](../app/common/config.py)),
+counted from `received_at` (when the Hub accepted it), not `time_bucket`
+(when the underlying activity happened) - this is GDPR-aligned retention
+of *what the Hub was given*, separate from the data-age *sharing* rule in
+[policy-rules.md](policy-rules.md) that coarsens what a node shares as
+its own raw data ages. Enforced by an admin-run script
+([../scripts/purge_expired_records.py](../scripts/purge_expired_records.py)),
+never a scheduled task inside the Hub service itself - a real deployment
+would run it on a cron/scheduler instead of by hand. Every run is logged
+(`purge_log` in [../app/hub/db.py](../app/hub/db.py)) and visible at
+`GET /retention/status`, so retention is evidenced, not just documented.
+
+A node's own raw sighting store has no equivalent purge path - see the
+"Honesty caveats" section of [threat-model.md](threat-model.md).
+
+## 4. Synthetic data generation
 
 - Synthetic raw sightings are generated with Faker for **Org A**
   (airport-like fixed site) and **Org B** (grid-operator-like fixed site),
@@ -63,7 +81,7 @@ store even if grid cell + bucket happen to narrow things down).
   checked into the repo as a reproducible dataset, separate from each
   org's live SQLite database.
 
-## 4. Field-level rationale
+## 5. Field-level rationale
 
 - **Why keep `reporter_id` in the raw schema at all** (vs. not collecting
   it)? A real deployment needs it for internal accountability within the

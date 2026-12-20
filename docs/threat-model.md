@@ -128,7 +128,11 @@ that was already meant to be shared at that level.
   *shares* as data ages, but [../app/common/db.py](../app/common/db.py)
   has no delete path for a node's own local raw store. Unbounded local
   retention is a known limitation, not addressed in this proof of
-  concept.
+  concept. **This is deliberately narrower than the Hub's own retention**
+  (below): the Hub purges what it was *given*; a node's own raw store is
+  out of scope for the same reason T9 is - this proof of concept has no
+  real sensor integration, so there's no realistic volume or governance
+  model for raw retention to be built against yet.
 
 ## Where mitigations are implemented
 

@@ -9,7 +9,7 @@ store. Four deliberately simple, explainable signals, not ML:
    distinct orgs in *different* grid cells, close enough in time to be
    the same object moving between sites. This is the actual "same drone,
    multiple sites" scenario the Hub exists to surface
-   (docs/dataset-schema.md section 3): two fixed-site orgs are rarely in
+   (docs/dataset-schema.md section 4): two fixed-site orgs are rarely in
    the same ~1km grid cell, so (1) alone would never catch it.
 4. ``cross_org_recurring`` - the *same pair* of grid cells keeps
    satisfying (3) across 2+ distinct occurrences. (3) alone is noisy with

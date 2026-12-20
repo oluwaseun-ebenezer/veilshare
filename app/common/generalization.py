@@ -80,7 +80,7 @@ def aggregate_records(
     type) collapse into one generalized record with `count` > 1, instead
     of being shared as separate rows. This is what makes
     `aggregate_count_only` share only rolling counts, never individual
-    event records (docs/dataset-schema.md section 4)."""
+    event records (docs/dataset-schema.md section 5)."""
     buckets: dict[tuple, GeneralizedSighting] = {}
     for raw_record in raw_records:
         generalized = generalize_record(raw_record, generalization_level)

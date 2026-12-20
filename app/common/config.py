@@ -55,6 +55,12 @@ class Settings(BaseSettings):
     # payload submission, audit-anchor posting).
     hub_url: str = "http://localhost:8000"
 
+    # Hub only: how long a generalized record stays before
+    # scripts/purge_expired_records.py considers it expired (GDPR-aligned
+    # retention, docs/policy-rules.md). Meaningless for a node, which
+    # keeps no generalized store of its own.
+    generalized_retention_days: int = 30
+
     def resolved_db_path(self) -> Path:
         if self.db_path:
             return Path(self.db_path)

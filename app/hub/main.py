@@ -27,7 +27,9 @@ from app.hub.db import (
     count_generalized_sightings,
     init_db,
     insert_generalized_sighting,
+    latest_purge,
     list_generalized_sightings,
+    oldest_received_at,
 )
 from app.hub.patterns import detect_patterns
 from app.hub.sequence_store import get_last_sequence_number, set_last_sequence_number
@@ -180,3 +182,27 @@ def patterns(flagged_only: bool = False) -> dict:
     if flagged_only:
         results = [p for p in results if p["flagged"]]
     return {"patterns": results, "total_generalized_records": len(rows)}
+
+
+@app.get("/retention/status")
+def retention_status() -> dict:
+    """GDPR-aligned retention (docs/policy-rules.md), evidenced rather
+    than only documented: how long this Hub keeps a generalized record,
+    how old the oldest one currently on file is, and when
+    scripts/purge_expired_records.py last actually ran. Read-only, no
+    auth - same rationale as /generalized-sightings and /patterns (see
+    "Why the Hub's read endpoints stay open" in docs/threat-model.md):
+    nothing here is more sensitive than a count and a timestamp.
+
+    Purging itself is an admin-run script
+    (scripts/purge_expired_records.py), not a scheduled task inside this
+    service and not triggerable over the API - the same "admin tool,
+    never a public endpoint" pattern as scripts/manage_trust_tiers.py and
+    scripts/manage_ca.py.
+    """
+    return {
+        "retention_days": settings.generalized_retention_days,
+        "current_record_count": count_generalized_sightings(db_path),
+        "oldest_received_at": oldest_received_at(db_path),
+        "last_purge": latest_purge(db_path),
+    }

@@ -47,6 +47,11 @@ endpoint, with this request context:
 | 24h-7 days | One generalization level coarser than the standard ceiling (older data is less operationally sensitive but still bucketed, never raw) |
 | > 7 days | Aggregate counts only, regardless of trust tier (supports a GDPR-aligned retention policy) |
 
+This is a *sharing* rule (coarsens what crosses the node->Hub boundary as
+data ages); the Hub's own *retention* of what it already received is a
+separate, later control - see "Retention" in
+[dataset-schema.md](dataset-schema.md).
+
 ## Decision table (combined, representative rows)
 
 | Trust tier | Purpose | Data age | Decision | Generalization level returned |

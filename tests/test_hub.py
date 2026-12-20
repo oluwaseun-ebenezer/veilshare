@@ -264,7 +264,7 @@ def test_patterns_flags_recurring_grid_cell(hub_client, auth_headers, signed_pay
 
 
 def test_patterns_flags_cross_org_temporal_correlation(hub_client, auth_headers, signed_payload):
-    """The seeded demo scenario (docs/dataset-schema.md section 3): same
+    """The seeded demo scenario (docs/dataset-schema.md section 4): same
     drone type, different orgs, different grid cells (fixed sites are
     never in the same ~1km cell), close enough in time to be the same
     object moving between sites."""
