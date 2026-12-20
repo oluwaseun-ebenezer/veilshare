@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T01:44:01.277716+00:00",
+  "generated_at": "2026-12-20T20:26:19.260599+00:00",
   "seed": 20261206,
   "window_days": 21,
   "noise_per_org": 150,
@@ -9,14 +9,14 @@
   "pattern_spread_deg": 0.003,
   "org_homes": {
     "org-a": {
-      "lat": 59.6519,
-      "lon": 17.9186,
-      "label": "Org A (airport-like site)"
+      "lat": 59.7421,
+      "lon": 18.2167,
+      "label": "Stockholm Airport Authority (Org A)"
     },
     "org-b": {
-      "lat": 59.8586,
-      "lon": 17.6389,
-      "label": "Org B (grid-operator-like site)"
+      "lat": 59.2284,
+      "lon": 17.6102,
+      "label": "Stockholm Grid Operator (Org B)"
     }
   },
   "note": "Records tagged with the same pattern_tag form one seeded cross-org event (Org A sighting followed 20-40 min later by an Org B sighting of the same drone_type). The 'pattern_tag' field is generator-only metadata and is dropped by the ingestion API's schema, not part of the raw sighting schema."

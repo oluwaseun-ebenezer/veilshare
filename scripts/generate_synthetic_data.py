@@ -34,11 +34,18 @@ from faker import Faker  # noqa: E402
 DRONE_TYPES = ["quadcopter", "fixed-wing", "unknown"]
 
 # Fixed "home" coordinates per org, so sightings cluster plausibly around a
-# real site instead of being scattered uniformly. Illustrative coordinates
-# only, not tied to a real facility.
+# site instead of being scattered uniformly. Deliberately fictional: these
+# are not any real airport's or grid operator's published coordinates, and
+# don't sit on top of a specific named real-world site. Both are placed in
+# the general Stockholm region (not any one named district) purely so a demo
+# map reads as one coherent city rather than two unrelated towns.
+# "Stockholm Airport Authority" / "Stockholm Grid Operator" are fictional
+# org names, not real Swedish entities (the real Arlanda operator is
+# Swedavia) - chosen to read as plausible civilian orgs, not as a claim
+# about any specific real site or authority.
 ORG_HOMES = {
-    "org-a": {"lat": 59.6519, "lon": 17.9186, "label": "Org A (airport-like site)"},
-    "org-b": {"lat": 59.8586, "lon": 17.6389, "label": "Org B (grid-operator-like site)"},
+    "org-a": {"lat": 59.7421, "lon": 18.2167, "label": "Stockholm Airport Authority (Org A)"},
+    "org-b": {"lat": 59.2284, "lon": 17.6102, "label": "Stockholm Grid Operator (Org B)"},
 }
 
 PATTERN_DRONE_TYPE = "quadcopter"

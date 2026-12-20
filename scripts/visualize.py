@@ -88,6 +88,17 @@ FLAG_REASON_LABELS = {
     "cross_org_recurring": "Confirmed cross-org pattern",
 }
 
+# Friendly names for the demo orgs, standing in for the kind of real customer
+# this solution targets (an airport operator, a grid operator) - shown
+# everywhere an org appears in the UI. The raw org_id is kept alongside it
+# (it's what signatures/certs/JWTs are actually issued to, and what the demo
+# script's curl commands reference), except in the full records table at the
+# bottom, which stays raw-only for technical reviewers.
+ORG_LABELS = {
+    "org-a": "Stockholm Airport Authority",
+    "org-b": "Stockholm Grid Operator",
+}
+
 
 def legend_dot(color: str, filled: bool = True, size: int = 16) -> str:
     """A circle swatch, same shape language as the map markers (just
@@ -146,6 +157,16 @@ def level_label(code: str) -> str:
 
 def reason_labels(codes: list[str]) -> str:
     return ", ".join(FLAG_REASON_LABELS.get(c, c) for c in codes)
+
+
+def org_label(org_id: str) -> str:
+    """"Friendly Name (org_id)" if known, otherwise just the org_id."""
+    name = ORG_LABELS.get(org_id)
+    return f"{name} ({org_id})" if name else org_id
+
+
+def org_labels(org_ids: list[str]) -> str:
+    return ", ".join(org_label(o) for o in org_ids)
 
 
 def org_color(org_id: str, all_orgs: list[str]) -> str:
@@ -222,7 +243,7 @@ def format_correlated(correlated: list[dict]) -> str:
     """One correlated site per line (a markdown list), not comma-joined -
     easier to scan when a pattern has more than one."""
     lines = "\n".join(
-        f"- {c['grid_cell']} ({', '.join(c['orgs'])}) @ {c['time_bucket']}" for c in correlated
+        f"- {c['grid_cell']} ({org_labels(c['orgs'])}) @ {c['time_bucket']}" for c in correlated
     )
     return f"**correlated with:**\n{lines}"
 
@@ -232,10 +253,14 @@ def high_conf_label(p: dict) -> str:
 
 
 def high_conf_summary(p: dict) -> str:
-    return (
-        f"**orgs:** {', '.join(p['distinct_orgs'])}, **drone type(s):** {', '.join(p['drone_types'])}\n\n"
-        f"{format_correlated(p['correlated_with'])}"
-    )
+    """Each field on its own line (markdown paragraph breaks), not one
+    run-on sentence - easier to scan down a list of these."""
+    lines = [
+        f"**orgs:** {org_labels(p['distinct_orgs'])}",
+        f"**drone type(s):** {', '.join(p['drone_types'])}",
+        format_correlated(p["correlated_with"]),
+    ]
+    return "\n\n".join(lines)
 
 
 def other_flagged_label(p: dict) -> str:
@@ -243,13 +268,16 @@ def other_flagged_label(p: dict) -> str:
 
 
 def other_flagged_summary(p: dict) -> str:
-    summary = (
-        f"**orgs:** {', '.join(p['distinct_orgs'])}, **reasons:** {reason_labels(p['flag_reasons'])}, "
-        f"**total count:** {p['total_count']}"
-    )
+    """Each field on its own line (markdown paragraph breaks), not one
+    run-on sentence - easier to scan down a list of these."""
+    lines = [
+        f"**orgs:** {org_labels(p['distinct_orgs'])}",
+        f"**reasons:** {reason_labels(p['flag_reasons'])}",
+        f"**total count:** {p['total_count']}",
+    ]
     if p["correlated_with"]:
-        summary += f"\n\n{format_correlated(p['correlated_with'])}"
-    return summary
+        lines.append(format_correlated(p["correlated_with"]))
+    return "\n\n".join(lines)
 
 
 def select_pattern(pattern_key: tuple[str, str] | None) -> None:
@@ -409,7 +437,7 @@ def render_patterns_view(
             fill_color=color,
             fill_opacity=style["fill_opacity"],
             popup=folium.Popup(
-                f"<b>{row['origin_org_id']}</b><br>"
+                f"<b>{org_label(row['origin_org_id'])}</b><br>"
                 f"grid cell: {row['grid_cell']}<br>"
                 f"time bucket: {row['time_bucket']}<br>"
                 f"drone type: {row['drone_type']}<br>"
@@ -507,7 +535,7 @@ def main() -> None:
     all_drone_types = sorted({row["drone_type"] for row in sightings})
     time_buckets = sorted({row["time_bucket"] for row in sightings})
 
-    selected_orgs = st.sidebar.multiselect("Org", all_orgs, default=all_orgs)
+    selected_orgs = st.sidebar.multiselect("Org", all_orgs, default=all_orgs, format_func=org_label)
     selected_drone_types = st.sidebar.multiselect("Drone type", all_drone_types, default=all_drone_types)
     high_confidence_only = st.sidebar.checkbox(
         "High-confidence cross-org patterns only",
@@ -579,7 +607,9 @@ def main() -> None:
                 anchors = []
             if anchors:
                 latest = anchors[-1]
-                st.caption(f"{org}: chain head `{latest['chain_head'][:16]}…` anchored {latest['anchored_at']}")
+                st.caption(
+                    f"{org_label(org)}: chain head `{latest['chain_head'][:16]}…` anchored {latest['anchored_at']}"
+                )
 
     st.subheader("All generalized records")
     st.dataframe(base_sightings, width="stretch")

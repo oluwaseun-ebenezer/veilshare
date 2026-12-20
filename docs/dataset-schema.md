@@ -66,8 +66,12 @@ A node's own raw sighting store has no equivalent purge path - see the
 ## 4. Synthetic data generation
 
 - Synthetic raw sightings are generated with Faker for **Org A**
-  (airport-like fixed site) and **Org B** (grid-operator-like fixed site),
-  each clustered around its own "home" location, not uniformly random.
+  (Stockholm Airport Authority, an airport-operator-style fixed site) and
+  **Org B** (Stockholm Grid Operator, a grid-operator-style fixed site) -
+  both fictional organizations. Their "home" coordinates are deliberately
+  not any real airport's or grid operator's published location; they're
+  placed in the general Stockholm region only so the demo map reads as one
+  city, each clustered around its own fictional site, not uniformly random.
 - One cross-org pattern is deliberately seeded: the same `drone_type`
   appearing near Org A's site and, 20-40 minutes later, near Org B's site,
   repeated across several days at similar times of day. This is what
