@@ -1,0 +1,4 @@
+# Theme for scripts/visualize.py. Blue reads as "security/trust" and
+# matches the org palette's primary color (scripts/visualize.py).
+[theme]
+primaryColor = "#0072B2"

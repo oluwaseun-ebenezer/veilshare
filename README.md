@@ -88,14 +88,16 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
   visible, deliberately - needed for signature verification and
   cross-org correlation; see T1 in
   [docs/threat-model.md](docs/threat-model.md) for what that can still
-  reveal). Org and drone-type filters, a time-range slider with a
-  replay control that reveals sightings progressively, animated
-  cross-org "journey" paths between correlated sites, and an
-  audit/signature panel showing a real signed payload and each org's
-  anchored chain head. `cross_org_recurring` patterns (the trustworthy
-  signal) render dark red with their correlated site listed; other
-  flagged patterns render amber as a weaker signal, not conflated with
-  the former.
+  reveal). Org and drone-type filters, a time-range slider, a fullscreen
+  map toggle, and an audit/signature panel showing a real signed payload
+  and each org's anchored chain head. Clicking a pattern in the
+  high-confidence or other-flagged list snaps the map to that pattern's
+  exact moment and location and draws its connection to any correlated
+  site; a "Reset view" button, or clicking the same pattern again, clears
+  that and returns to the filtered view. `cross_org_recurring` patterns
+  (the trustworthy signal) render as small, fully solid red markers;
+  other flagged patterns render amber and half-solid as a weaker signal;
+  unflagged markers are a light, thin-bordered org color.
 
 **Not yet implemented:**
 - Authentication on a node's own raw ingestion API (`POST /sightings`) -
@@ -326,13 +328,13 @@ pip install -r requirements-viz.txt
 HUB_URL=http://localhost:8000 streamlit run scripts/visualize.py
 ```
 
-One marker per generalized record (grid cell, colored by origin org),
-dark-red/amber markers and animated journey paths for flagged patterns,
-org/drone-type/time-range filters with a replay control, tabbed
-high-confidence vs. other-flagged pattern lists, an audit/signature
-panel, and a sortable table of every generalized record currently on
-the Hub. The Pattern Hub URL field lives behind the sidebar's
-"Advanced" section.
+One marker per generalized record (grid cell, colored by origin org;
+red/amber for flagged patterns), org/drone-type/time-range filters,
+tabbed high-confidence vs. other-flagged pattern lists where clicking a
+pattern snaps the map to it and draws its correlated connections, an
+audit/signature panel, and a sortable table of every generalized record
+currently on the Hub. The Pattern Hub URL field lives behind the
+sidebar's "Advanced" section.
 
 ## Tests
 
