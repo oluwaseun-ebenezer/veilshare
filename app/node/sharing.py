@@ -1,6 +1,17 @@
 """POST /share: a requester org asks this node for a generalized view of
-one or more of its own raw sightings (`sighting_id` for a single one, or
-`sighting_ids` for a batch).
+its own raw sightings.
+
+`sighting_id`/`sighting_ids` are an optional, explicit override for an
+operator or test to target specific records. In the common case, neither
+is given: the requester has no legitimate way to know this node's
+internal raw-record ids in the first place (they're never shared with
+anyone - see docs/dataset-schema.md section 1), so naming one would
+require an out-of-band leak the rest of this design is built to prevent.
+Omitting both means "share everything currently on this node for this
+purpose" - this node, not the requester, decides which of its own raw
+records that covers, the same way `scripts/seed_via_api.py` ingestion and
+`GET /sightings` are both already this node's own data, never the
+requester's.
 
 Requires the caller to authenticate as the org it claims to be in
 `requester_org_id` (trust boundary 5 in docs/threat-model.md, T10): a
@@ -30,7 +41,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.common import audit
 from app.common.config import get_settings
-from app.common.db import get_sighting, next_sequence_number
+from app.common.db import get_sighting, list_sightings, next_sequence_number
 from app.common.generalization import aggregate_records
 from app.common.models import GeneralizedSighting
 from app.common.signing import sign_payload
@@ -42,6 +53,13 @@ from app.policy.trust_registry import lookup_trust_tier, registry_path
 
 settings = get_settings()
 router = APIRouter()
+
+# "Share everything" (no explicit sighting_id/sighting_ids) fetches up to
+# this many of this node's own raw records. Comfortably above anything
+# this proof-of-concept's synthetic dataset or demo seeding produces; a
+# real deployment sharing more than this in one call would want a
+# time-windowed query instead of one unbounded batch.
+SHARE_ALL_LIMIT = 100_000
 
 
 def get_policy_engine() -> PolicyEngine:
@@ -60,13 +78,19 @@ class ShareRequest(BaseModel):
     sighting_ids: list[str] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
-    def _exactly_one_id_field(self) -> "ShareRequest":
-        if (self.sighting_id is None) == (self.sighting_ids is None):
-            raise ValueError("give exactly one of sighting_id or sighting_ids, not both or neither")
+    def _not_both_id_fields(self) -> "ShareRequest":
+        if self.sighting_id is not None and self.sighting_ids is not None:
+            raise ValueError("give at most one of sighting_id or sighting_ids, not both")
         return self
 
-    def all_sighting_ids(self) -> list[str]:
-        return [self.sighting_id] if self.sighting_id is not None else list(self.sighting_ids)  # type: ignore[arg-type]
+    def explicit_sighting_ids(self) -> list[str] | None:
+        """`None` means "no explicit ids given" - share() then shares
+        every raw record this node currently holds, since the requester
+        has no legitimate way to name one of this node's own record ids
+        (see the module docstring)."""
+        if self.sighting_id is not None:
+            return [self.sighting_id]
+        return self.sighting_ids
 
 
 class ShareDecisionOut(BaseModel):
@@ -104,13 +128,22 @@ def share(
     db_path = settings.resolved_db_path()
     audit_db_path = settings.resolved_audit_db_path()
 
-    sighting_ids = body.all_sighting_ids()
-    records = []
-    for sighting_id in sighting_ids:
-        record = get_sighting(db_path, sighting_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail=f"sighting not found: {sighting_id}")
-        records.append(record)
+    explicit_ids = body.explicit_sighting_ids()
+    if explicit_ids is not None:
+        records = []
+        for sighting_id in explicit_ids:
+            record = get_sighting(db_path, sighting_id)
+            if record is None:
+                raise HTTPException(status_code=404, detail=f"sighting not found: {sighting_id}")
+            records.append(record)
+    else:
+        # No sighting_id/sighting_ids given: this node decides what "share
+        # everything for this purpose" means, since the requester cannot
+        # legitimately have named one of our own record ids itself.
+        records = list_sightings(db_path, limit=SHARE_ALL_LIMIT)
+        if not records:
+            raise HTTPException(status_code=404, detail="no sightings available to share yet")
+    sighting_ids = [r["id"] for r in records]
 
     # One policy decision covers the whole batch. Data age uses the
     # *oldest* requested record, not an average or the newest: the

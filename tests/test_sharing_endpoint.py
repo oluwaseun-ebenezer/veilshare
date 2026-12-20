@@ -330,13 +330,48 @@ def test_share_rejects_both_sighting_id_and_sighting_ids(node_module, node_clien
     assert resp.status_code == 422
 
 
-def test_share_rejects_neither_sighting_id_nor_sighting_ids(node_module, node_client):
+def test_share_without_explicit_ids_shares_everything_on_node(node_module, node_client):
+    """A requester cannot legitimately know this node's own raw record
+    ids (they're never shared with anyone - see the module docstring in
+    app/node/sharing.py), so omitting both id fields is the normal case:
+    this node decides to share every raw record it currently holds, not
+    the requester naming one by id."""
+    allow_decision = PolicyDecision(allow=True, generalization_level="grid_15min", rule="pattern-detection")
+    from app.node.sharing import get_policy_engine
+
+    node_module.app.dependency_overrides[get_policy_engine] = lambda: FakeEngine(allow_decision)
+
+    sighting_id_1 = _ingest_one(node_client)
+    payload_2 = dict(VALID_PAYLOAD, raw_timestamp="2026-12-08T20:00:00Z")
+    sighting_id_2 = node_client.post("/sightings", json=payload_2).json()["id"]
+
     resp = node_client.post(
         "/share",
         json={"requester_org_id": "org-b", "purpose": "pattern-detection"},
         headers=headers_for(node_module, "org-b"),
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body["sighting_ids"]) == {sighting_id_1, sighting_id_2}
+    assert len(body["generalized_sightings"]) == 2
+
+    node_module.app.dependency_overrides.clear()
+
+
+def test_share_without_explicit_ids_and_no_sightings_returns_404(node_module, node_client):
+    from app.node.sharing import get_policy_engine
+
+    node_module.app.dependency_overrides[get_policy_engine] = lambda: FakeEngine(
+        PolicyDecision(allow=True, generalization_level="grid_15min", rule="pattern-detection")
+    )
+
+    resp = node_client.post(
+        "/share",
+        json={"requester_org_id": "org-b", "purpose": "pattern-detection"},
+        headers=headers_for(node_module, "org-b"),
+    )
+    assert resp.status_code == 404
+    node_module.app.dependency_overrides.clear()
 
 
 def test_share_sequence_number_is_monotonic_per_node(node_module, node_client):
