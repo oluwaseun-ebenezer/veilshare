@@ -4,7 +4,7 @@ States plainly how the local demo topology relates to a real deployment,
 so neither is mistaken for the other. Cross-linked from
 [threat-model.md](threat-model.md)'s trust-boundary section.
 
-## Demo topology (this repo, `docker-compose.yml`)
+## Demo topology (this repo, [docker-compose.yml](../docker-compose.yml))
 
 Five containers on one host, one Docker Compose project, for **local
 development and demonstration only**: `org-a`, `org-b`, and `hub` (one

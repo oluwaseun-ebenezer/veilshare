@@ -11,10 +11,12 @@
 # Requires ./keys/<org> to already exist per service (run
 # scripts/generate_keys.py first), and ./keys/ca/certs/<org>.json to
 # exist for org-a and org-b (run scripts/manage_ca.py --init then
-# --issue per org first) - the Hub rejects a node with no valid CA cert
-# record regardless of whether its key is registered. Narrower
-# per-service mounts can't auto-create a sibling directory the way one
-# shared mount could.
+# --issue per org first) - both the Hub (node -> Hub calls) and each
+# node's own POST /share (node -> node calls, T10 in
+# docs/threat-model.md) reject a caller with no valid CA cert record
+# regardless of whether its key is registered. Narrower per-service
+# mounts can't auto-create a sibling directory the way one shared mount
+# could.
 
 x-healthcheck: &healthcheck
   interval: 10s
@@ -60,6 +62,13 @@ services:
     volumes:
       - ./keys/org-a:/app/keys/org-a
       - ./keys/hub/known_keys:/app/keys/hub/known_keys:ro
+      # CA root *public* key and cert records (never the passphrase-
+      # encrypted root private key), same as the Hub's own mount: this
+      # node's own POST /share now authenticates its requester the same
+      # way the Hub authenticates nodes (app/node/auth.py, T10 in
+      # docs/threat-model.md), so it needs the same CA trust state.
+      - ./keys/ca/public.pem:/app/keys/ca/public.pem:ro
+      - ./keys/ca/certs:/app/keys/ca/certs:ro
       - ./data/org-a:/app/data
       # This node's own trust-tier registry only; org-b's is never mounted
       # here (see app/policy/trust_registry.py).
@@ -86,6 +95,8 @@ services:
     volumes:
       - ./keys/org-b:/app/keys/org-b
       - ./keys/hub/known_keys:/app/keys/hub/known_keys:ro
+      - ./keys/ca/public.pem:/app/keys/ca/public.pem:ro
+      - ./keys/ca/certs:/app/keys/ca/certs:ro
       - ./data/org-b:/app/data
       - ./config/trust_tiers/org-b.json:/app/config/trust_tiers/org-b.json:ro
     healthcheck:

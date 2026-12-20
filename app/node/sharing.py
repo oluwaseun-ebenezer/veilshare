@@ -1,6 +1,13 @@
 """POST /share: a requester org asks this node for a generalized view of
 one of its own raw sightings.
 
+Requires the caller to authenticate as the org it claims to be in
+`requester_org_id` (trust boundary 5 in docs/threat-model.md, T10): a
+per-org JWT verified the same way the Hub verifies node<->Hub calls (see
+app/node/auth.py). A mismatch between the verified identity and the
+claimed `requester_org_id` is a 403, mirroring the Hub's own
+origin-org-impersonation check.
+
 Wires together: this node's own trust-tier registry (who the requester
 is, per docs/policy-rules.md), the matching raw record's age, the policy
 engine decision, generalization of the matching record at the
@@ -24,6 +31,7 @@ from app.common.db import get_sighting, next_sequence_number
 from app.common.generalization import generalize_record
 from app.common.models import GeneralizedSighting
 from app.common.signing import sign_payload
+from app.node.auth import require_requester_auth
 from app.node.hub_client import anchor_chain_head, push_generalized_sighting
 from app.policy.engine import PolicyDecision, PolicyEngine, PolicyRequestContext
 from app.policy.opa_client import OPAPolicyEngine
@@ -67,8 +75,19 @@ def compute_data_age_hours(raw_timestamp_iso: str) -> float:
 
 @router.post("/share", response_model=ShareDecisionOut)
 def share(
-    body: ShareRequest, engine: PolicyEngine = Depends(get_policy_engine)
+    body: ShareRequest,
+    engine: PolicyEngine = Depends(get_policy_engine),
+    authenticated_requester_org_id: str = Depends(require_requester_auth),
 ) -> ShareDecisionOut:
+    if body.requester_org_id != authenticated_requester_org_id:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"authenticated org {authenticated_requester_org_id!r} cannot "
+                f"request a share as requester_org_id {body.requester_org_id!r}"
+            ),
+        )
+
     db_path = settings.resolved_db_path()
     audit_db_path = settings.resolved_audit_db_path()
 
