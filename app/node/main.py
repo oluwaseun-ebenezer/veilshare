@@ -100,8 +100,9 @@ def read_sightings(limit: int = 200) -> list[dict]:
     """Local debug/demo listing of this node's own raw data.
 
     Intentionally only ever exposed on the node's own process/container,
-    never the endpoint another org or the Hub calls. Sharing requires a
-    separate, policy-gated endpoint that does not exist yet.
+    never an endpoint another org or the Hub calls directly: sharing goes
+    through the separate, policy-gated `POST /share` (app/node/sharing.py),
+    never this one.
     """
     return list_sightings(db_path, limit=limit)
 
