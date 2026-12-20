@@ -25,7 +25,24 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
   was not needed.
 - **Generalization/masking** ([app/common/generalization.py](app/common/generalization.py)):
   grid-cell snap, time-bucket floor, identity stripping, count aggregation,
-  applied at the policy-granted level inside `POST /share`.
+  applied at the policy-granted level inside `POST /share`. Normally
+  called with neither `sighting_id` nor `sighting_ids`: a requester has no
+  legitimate way to know this node's own internal record ids, so omitting
+  both means "share everything this node currently holds" - this node's
+  own choice, not the requester's (see the module docstring in
+  [app/node/sharing.py](app/node/sharing.py)). Either field remains, for
+  an operator or test to target specific records. Matching records in the
+  same bucket are folded into one `count > 1` record, not shared as
+  separate rows.
+- **GDPR-aligned retention** ([app/hub/db.py](app/hub/db.py),
+  [scripts/purge_expired_records.py](scripts/purge_expired_records.py)):
+  the Hub purges a generalized record once it's older than
+  `generalized_retention_days` (default 30), counted from when the Hub
+  received it. Admin-run, same pattern as the trust-tier and CA tools
+  below, never a scheduled task inside the Hub service itself. Every run
+  is logged and visible at `GET /retention/status`. A node's own raw
+  store still has no retention path - see
+  [docs/threat-model.md](docs/threat-model.md)'s honesty caveats.
 - **Pattern Hub**: `POST /generalized-sightings` (own SQLite store, no
   raw-capable columns) and `GET /patterns`
   ([app/hub/patterns.py](app/hub/patterns.py)), four explainable
@@ -45,6 +62,11 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
 - **Node↔Hub authentication**: short-lived, per-org EdDSA JWTs
   ([app/common/jwt_auth.py](app/common/jwt_auth.py)), required on the Hub's
   `/generalized-sightings` and `/audit/anchors` endpoints.
+- **Node↔node requester authentication** ([app/node/auth.py](app/node/auth.py)):
+  the same per-org JWT + CA-cert check, required on a node's own
+  `POST /share`, so `requester_org_id` is a verified identity, not a
+  self-declared body field (the Hub's read endpoints stay open by
+  deliberate choice, see [docs/threat-model.md](docs/threat-model.md)).
 - **Payload signing + replay protection**
   ([app/common/signing.py](app/common/signing.py)): each generalized payload
   is Ed25519-signed and carries a per-org monotonic `sequence_number`; the
@@ -60,12 +82,20 @@ generalized, policy-approved, signed view with a shared Pattern Hub.
 - A synthetic sighting dataset with a seeded cross-org pattern.
 - Threat model, policy-rule design, and the sighting schema ([docs/](docs/)).
 - **Visualization** ([scripts/visualize.py](scripts/visualize.py)): a
-  Streamlit map + time-bucket filter over the Hub's
-  `GET /generalized-sightings` and `GET /patterns` - the same data any
-  registered node or reviewer can already see, never a node's raw
-  database. `cross_org_recurring` patterns (the trustworthy signal) render
-  dark red with their correlated site listed; other flagged patterns
-  render orange as a weaker signal, not conflated with the former.
+  Streamlit map over the Hub's `GET /generalized-sightings` and
+  `GET /patterns` - the same data any registered node or reviewer can
+  already see, never a node's raw database (origin org id is still
+  visible, deliberately - needed for signature verification and
+  cross-org correlation; see T1 in
+  [docs/threat-model.md](docs/threat-model.md) for what that can still
+  reveal). Org and drone-type filters, a time-range slider with a
+  replay control that reveals sightings progressively, animated
+  cross-org "journey" paths between correlated sites, and an
+  audit/signature panel showing a real signed payload and each org's
+  anchored chain head. `cross_org_recurring` patterns (the trustworthy
+  signal) render dark red with their correlated site listed; other
+  flagged patterns render amber as a weaker signal, not conflated with
+  the former.
 
 **Not yet implemented:**
 - Authentication on a node's own raw ingestion API (`POST /sightings`) -
@@ -99,9 +129,15 @@ scripts/
   manage_trust_tiers.py        admin-only trust-tier registry editor
   manage_ca.py                  admin-only minimal CA (issue/renew/revoke/
                                 list short-lived org cert records)
-  visualize.py                  Streamlit map + time-bucket view over the
-                                Hub's generalized data (see "Visualization"
-                                below)
+  purge_expired_records.py      admin-only GDPR retention purge for the
+                                Hub's generalized-sightings store
+  share_demo_data.py            bulk-shares every seeded sighting so the
+                                demo pattern reaches the Hub (see Quickstart)
+  verify_audit_chain.py         CLI wrapper around app.common.audit.verify_chain()
+  demo_tamper_replay.py         reposts a real signed payload, tampered or
+                                unmodified, to demonstrate the Hub's rejection
+  visualize.py                  Streamlit map over the Hub's generalized
+                                data (see "Visualization" below)
 tests/           pytest: one module per component (see `pytest -q` below)
 data/            synthetic_*.json (committed); org-a/, org-b/, hub/ each hold
                  that service's own *.db (gitignored, runtime only),
@@ -125,8 +161,9 @@ pip install -r requirements-dev.txt   # runtime deps + scripts + tests
 
 [requirements.txt](requirements.txt) alone (no dev tools) is what the Docker image installs.
 [requirements-viz.txt](requirements-viz.txt) adds Streamlit/Folium on top of
-`requirements-dev.txt`, needed only for `scripts/visualize.py`, not for
-running the services or test suite.
+[requirements-dev.txt](requirements-dev.txt), needed only for
+[scripts/visualize.py](scripts/visualize.py), not for running the
+services or test suite.
 
 ## Quickstart
 
@@ -144,8 +181,9 @@ data/` after step 1/2 below, or rebuild with
 python3 scripts/generate_keys.py
 
 # 2. Generate the CA root keypair, then issue each org a cert record -
-# the Hub's /generalized-sightings and /audit/anchors endpoints reject
-# a node with no valid cert, even if its key is registered (step 4).
+# the Hub's /generalized-sightings and /audit/anchors endpoints, and a
+# node's own POST /share (step 7), all reject a caller with no valid
+# cert, even if its key is registered.
 # Prompts for a passphrase, or set VEILSHARE_CA_PASSPHRASE.
 python3 scripts/manage_ca.py --init
 python3 scripts/manage_ca.py --issue org-a
@@ -166,11 +204,21 @@ curl http://localhost:8000/registered-keys
 # 6. Seed the synthetic data through the real ingestion API
 python3 scripts/seed_via_api.py
 
-# 7. Ask Org A to share one sighting with Org B (policy -> generalize ->
-# sign -> push to Hub -> anchor chain head), and inspect the result
-SID=$(curl -s "http://localhost:8001/sightings?limit=1" | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['id'])")
-curl -X POST http://localhost:8001/share -H 'content-type: application/json' \
-  -d "{\"requester_org_id\": \"org-b\", \"purpose\": \"pattern-detection\", \"sighting_id\": \"$SID\"}"
+# 7. Ask Org A to share with Org B (policy -> generalize -> sign -> push
+# to Hub -> anchor chain head), and inspect the result. POST /share
+# authenticates its caller as the org it claims to be in
+# requester_org_id (T10 in docs/threat-model.md), so Org B needs its own
+# token, minted here with its own private key, same as a real requester.
+# No sighting_id is given: Org B has no legitimate way to know Org A's
+# internal record ids, so this shares everything Org A currently holds
+# (see the module docstring in app/node/sharing.py).
+ORG_B_TOKEN=$(python3 -c "
+from pathlib import Path
+from app.common.jwt_auth import issue_token_from_file
+print(issue_token_from_file(Path('keys/org-b/private.pem'), 'org-b'))")
+curl -X POST http://localhost:8001/share -H "Authorization: Bearer $ORG_B_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"requester_org_id": "org-b", "purpose": "pattern-detection"}'
 
 curl http://localhost:8000/generalized-sightings
 curl http://localhost:8000/patterns
@@ -205,6 +253,27 @@ SERVICE_ROLE=hub PORT=8000 uvicorn app.hub.main:app --port 8000
 python scripts/seed_via_api.py
 ```
 
+### Demo helpers
+
+Three small scripts that make the demo flow a one-liner instead of
+manual `curl`-ing:
+
+```bash
+# One /share call per org (requester token minted from
+# keys/<org>/private.pem, no sighting_id needed - see "Generalization/
+# masking" above), so the seeded cross-org pattern actually reaches the Hub
+python scripts/share_demo_data.py
+curl http://localhost:8000/patterns   # cross_org_recurring now present
+
+# Verify a node's own hash-chained audit log is intact
+python scripts/verify_audit_chain.py data/org-a/org-a-audit.db
+
+# Demonstrate the Hub's tamper/replay rejection against a real signed
+# payload already on the Hub (run share_demo_data.py or step 7 first)
+python scripts/demo_tamper_replay.py --org org-a --mode tamper   # -> 401
+python scripts/demo_tamper_replay.py --org org-a --mode replay   # -> 409
+```
+
 ### Managing trust tiers
 
 Each node's own trust-tier registry (`config/trust_tiers/<org_id>.json`) is
@@ -235,19 +304,35 @@ python scripts/manage_ca.py --revoke org-a
 python scripts/manage_ca.py --list
 ```
 
+### Managing retention (GDPR)
+
+The Hub's own retention purge, admin-run only, same pattern as the two
+tools above:
+
+```bash
+python scripts/purge_expired_records.py --dry-run
+python scripts/purge_expired_records.py
+python scripts/purge_expired_records.py --retention-days 7
+curl http://localhost:8000/retention/status
+```
+
 ### Visualization
 
-A Streamlit map + time-bucket filter over whatever the Hub has received so
-far (run after seeding and sharing some sightings, Option A or B above):
+A Streamlit map over whatever the Hub has received so far (run after
+seeding and sharing some sightings, Option A or B above):
 
 ```bash
 pip install -r requirements-viz.txt
 HUB_URL=http://localhost:8000 streamlit run scripts/visualize.py
 ```
 
-Shows one marker per generalized record (grid cell, colored by origin
-org), highlights flagged patterns in red, and lists them alongside a
-sortable table of every generalized record currently on the Hub.
+One marker per generalized record (grid cell, colored by origin org),
+dark-red/amber markers and animated journey paths for flagged patterns,
+org/drone-type/time-range filters with a replay control, tabbed
+high-confidence vs. other-flagged pattern lists, an audit/signature
+panel, and a sortable table of every generalized record currently on
+the Hub. The Pattern Hub URL field lives behind the sidebar's
+"Advanced" section.
 
 ## Tests
 
