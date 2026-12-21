@@ -65,14 +65,14 @@ jobs:
       # actionable without a base-image bump; CRITICAL is the bar worth
       # gating on.
       - name: Trivy (container image scan, fail on CRITICAL)
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@0.36.0
         with:
           image-ref: veilshare:ci
           severity: CRITICAL
           exit-code: "1"
       - name: Trivy (container image scan, report HIGH)
         if: always()
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@0.36.0
         with:
           image-ref: veilshare:ci
           severity: HIGH
